@@ -33,6 +33,9 @@ brew install --cask romnn/tap/cargo-bumpversion
 cargo install --locked bumpversion-cli
 ```
 
+The [getting started guide](https://romnn.github.io/bumpversion/docs/getting-started/) takes a
+project through its first bump.
+
 ### CLI usage
 
 You can use this as a drop-in replacement for the Python `bumpversion`, `bump2version`, or `bump-my-version`.
@@ -47,6 +50,8 @@ bumpversion patch
 # Resume commit and tag after fixing a failed pre-commit hook or git command
 bumpversion finalize --allow-dirty
 ```
+
+Every flag is listed in the [CLI reference](https://romnn.github.io/bumpversion/docs/commands/cli-reference/).
 
 ### Rust projects
 
@@ -72,8 +77,9 @@ upgrade. The [hooks documentation][lockfile] works the pattern through in full.
 
 [lockfile]: https://romnn.github.io/bumpversion/docs/configuration/hooks/#rust-keeping-cargolock-in-the-release-commit
 
-See the [documentation](https://romnn.github.io/bumpversion/) for the configuration reference, the
-version-scheme model, and hooks.
+The [configuration reference](https://romnn.github.io/bumpversion/docs/configuration/reference/) lists
+every key, and the [version scheme](https://romnn.github.io/bumpversion/docs/configuration/versioning/)
+page covers pre-release ladders. The [documentation](https://romnn.github.io/bumpversion/) has the rest.
 
 #### Development
 

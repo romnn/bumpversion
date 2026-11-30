@@ -1,14 +1,16 @@
 ---
 title: Configuration
-weight: 4
-bookCollapseSection: true
+description: The config file at the root of a repository, the files it rewrites, the version scheme, commits and tags, hooks, and every key.
+weight: 2
+collapsed: true
 ---
 
 # Configuration
 
-Everything `bumpversion` does comes from one config file at the root of your repository. The minimum is a current version and the files that mention it:
+Everything bumpversion does comes from one config file. The smallest one names the current version
+and the files that hold it:
 
-```toml
+```toml {title=".bumpversion.toml"}
 [tool.bumpversion]
 current_version = "1.4.2"
 
@@ -16,15 +18,15 @@ current_version = "1.4.2"
 filename = "Cargo.toml"
 ```
 
-From there, configuration falls into five areas:
+The pages in this section cover one part of the file each:
 
-- **[Config file formats]({{< relref "formats.md" >}})** — which files are searched, in what order, and how the TOML and legacy INI layouts differ.
-- **[Files to rewrite]({{< relref "files.md" >}})** — `[[files]]` entries, `filename` against `glob`, and narrowing a match with `search` and `replace`.
-- **[Version scheme]({{< relref "versioning.md" >}})** — the `parse` regex and `serialize` patterns that define what a version *is*, plus optional components for pre-release ladders.
-- **[Commits and tags]({{< relref "vcs.md" >}})** — what gets committed, the message and tag templates, and the dirty-tree check.
-- **[Hooks]({{< relref "hooks.md" >}})** — running commands before and after the bump, and the `BVHOOK_*` variables they receive.
+- **[Config file formats]({{< ref "/docs/configuration/formats.md" >}})** — which file is read, in what order, and how the TOML and INI layouts differ.
+- **[Files to rewrite]({{< ref "/docs/configuration/files.md" >}})** — the file entries, globs, and the extra files a release commit stages.
+- **[Version scheme]({{< ref "/docs/configuration/versioning.md" >}})** — the `parse` and `serialize` keys, and optional components for pre-release ladders.
+- **[Commits and tags]({{< ref "/docs/configuration/vcs.md" >}})** — the clean-tree check, what gets committed, and the message and tag templates.
+- **[Hooks]({{< ref "/docs/configuration/hooks.md" >}})** — commands that run before, during and after a bump.
+- **[Key reference]({{< ref "/docs/configuration/reference.md" >}})** — every key with its type and default, and every placeholder a template accepts.
 
-The **[key reference]({{< relref "reference.md" >}})** lists every key with its type and default, and every placeholder available to a template.
-
-> [!NOTE]
-> Command-line flags override config file values for that run. Where a key is a boolean, the flag pair is `--x` / `--no-x` — for example `--tag` and `--no-tag` override `tag`.
+A command-line flag overrides the config for one run. Boolean keys such as `tag` have a matching
+`--tag` and `--no-tag` flag. The [CLI reference]({{< ref "/docs/commands/cli-reference.md" >}}) lists
+every flag.

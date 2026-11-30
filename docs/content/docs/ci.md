@@ -1,15 +1,17 @@
 ---
-title: Continuous integration
-weight: 6
+title: Releasing from CI
+description: Run a bump from GitHub Actions so the release commit and tag come from the repository, check the release config on pull requests, and read the version in later jobs.
+weight: 5
 ---
 
-# Continuous integration
+# Releasing from CI
 
-Running the bump in CI makes the release commit and tag reproducible, and keeps release rights in the repository rather than on someone's laptop.
+Running the bump in CI makes the release commit and tag reproducible. It also keeps release rights in
+the repository rather than on one person's machine.
 
 ## Manual release workflow
 
-A `workflow_dispatch` job that takes the component to bump, does the bump, and pushes the commit and tag:
+A `workflow_dispatch` job takes the component to bump, does the bump, and pushes the commit and tag:
 
 ```yaml
 name: release
@@ -33,7 +35,7 @@ jobs:
         with:
           # bumpversion reads tag state, and the release commit is pushed back.
           fetch-depth: 0
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
       - name: Configure git author
         run: |
           git config user.name "github-actions[bot]"
@@ -48,21 +50,28 @@ jobs:
 
 Two details matter:
 
-- **`fetch-depth: 0`.** The default shallow clone has no tags, so `{current_tag}` and `{distance_to_latest_tag}` resolve to nothing and the "does not match last tagged version" warning fires on every run.
-- **A Git author must be configured.** The runner has none by default, and the commit step fails without one.
+- **`fetch-depth: 0`.** A shallow clone has no tags. Without them, bumpversion cannot see the last
+  release: `current_tag` comes out empty, `distance_to_latest_tag` comes out as `0`, and the warning
+  about a config that disagrees with the last tag never appears.
+- **A Git author must be configured.** A fresh runner has none, and the commit step fails without one.
 
-The preview step is not strictly needed, but it puts the full report in the job log, so the diff of a release is visible afterwards without checking out the commit.
+The preview step is optional. It writes the full report to the job log, so the diff of a release can be
+read later without checking out the commit.
 
-With mise, pin the tool alongside the rest of the toolchain:
+To pin bumpversion with the rest of the toolchain, add it to `mise.toml`:
 
 ```toml
 [tools]
 "github:romnn/bumpversion" = { version = "latest", matching = "bumpversion" }
 ```
 
+The `matching` filter is needed because each release ships both the `bumpversion` and the
+`cargo-bumpversion` archives.
+
 ## Publishing on the tag
 
-Keep bumping and publishing in separate workflows. The bump workflow pushes a tag; a second workflow triggers on it:
+Keep the bump and the publish in separate workflows. The bump workflow pushes a tag, and a second
+workflow runs on it:
 
 ```yaml
 name: publish
@@ -71,24 +80,29 @@ on:
     tags: ["v*"]
 ```
 
-That separation means a failed publish can be re-run against the same tag without producing a second version bump.
+Separate workflows mean that a failed publish can run again against the same tag, without bumping the
+version a second time.
 
-Note that a push from `GITHUB_TOKEN` does not trigger other workflows by default. Either use a PAT or a GitHub App token for the push, or dispatch the publish workflow explicitly.
+A push that uses the built-in `GITHUB_TOKEN` does not start other workflows. Either push with a personal
+access token or a GitHub App token, or dispatch the publish workflow explicitly.
 
-## Checking the bump on pull requests
+## Checking the config on pull requests
 
-A dry run is a cheap guard that the config still matches the repository — it fails if a configured file went missing or stopped containing the version:
+A dry run in a pull request checks that the config still matches the repository:
 
 ```yaml
 - name: Verify the release config still applies
   run: bumpversion --dry-run --verbose --allow-dirty patch
 ```
 
-`--allow-dirty` is there because the check should not depend on the tree being clean; `--dry-run` means nothing is written either way. It catches the common breakage — a `README` rewritten so the install line no longer carries the version — at review time instead of at release time.
+`--allow-dirty` keeps the check from depending on a clean tree, and `--dry-run` writes nothing either
+way. The job fails when a configured file is missing. A file that no longer contains the version does
+not fail the job, because bumpversion leaves it unchanged. Its block in the log says `no changes`, so
+compare the log with the files you expect to change.
 
 ## Version from the release commit
 
-A build that needs the version it is producing can read it without parsing files:
+A build that needs the version it is producing can read it from the config, without parsing files:
 
 ```yaml
 - id: version
@@ -96,3 +110,8 @@ A build that needs the version it is producing can read it without parsing files
 ```
 
 Downstream steps then use `${{ steps.version.outputs.version }}`.
+
+> [!WARNING]
+> In a `setup.cfg` or `.bumpversion.cfg` project, the INI reader prints debug lines to stdout, and they
+> end up in this value. Use a TOML config file for a project that reads its version this way. See
+> [Config file formats]({{< ref "/docs/configuration/formats.md#ini" >}}).

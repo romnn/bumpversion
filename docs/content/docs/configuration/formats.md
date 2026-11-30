@@ -1,15 +1,13 @@
 ---
 title: Config file formats
+description: Which config file bumpversion reads and in what order, how --config-file picks a format, and how the TOML and INI layouts differ.
 weight: 1
 ---
 
 # Config file formats
 
-`bumpversion` looks for its configuration in the directory it runs in — the current directory, or the one given by `--dir`.
-
-## Discovery order
-
-Four filenames are tried, in this order:
+bumpversion reads its configuration from the directory it runs in, or from the directory given with
+`--dir`. It tries four file names, in this order:
 
 | # | File | Section |
 | --- | --- | --- |
@@ -18,37 +16,71 @@ Four filenames are tried, in this order:
 | 3 | `pyproject.toml` | `[tool.bumpversion]` |
 | 4 | `setup.cfg` | `[bumpversion]` |
 
-The **first file that contains a usable section wins**, and only that file is used — configuration is never merged across files. A `pyproject.toml` with no `[tool.bumpversion]` table (or with an empty one) is skipped as though it were not there, so the search continues to `setup.cfg`.
+The first file with a usable section wins, and only that file is read. Settings are never merged
+across files. A `pyproject.toml` with no `[tool.bumpversion]` table, or with an empty one, is skipped,
+and the search goes on. If no file has a usable section, the run fails with
+`no bumpversion configuration found in <dir>`.
 
-If no file yields a configuration, the run fails with `missing config file`.
+`Cargo.toml` is not read yet, so a `[package.metadata.bumpversion]` table has no effect.
 
-> [!NOTE]
-> `Cargo.toml` is checked last but reading configuration from it is **not implemented** — a `[package.metadata.bumpversion]` table has no effect today.
+## Choosing a file
+
+- **New project:** `.bumpversion.toml`. It is found first, and it keeps release settings out of the
+  package manifest.
+- **Python project:** `[tool.bumpversion]` in `pyproject.toml`, next to the rest of its tooling.
+- **Existing `bump2version` project:** leave `setup.cfg` or `.bumpversion.cfg` where it is. It is
+  read as it is.
+
+## Using another file name
+
+`--config-file <path>` reads one file instead of searching. The path is relative to the current
+directory, not to `--dir`. The format follows the file name:
+
+- a `.cfg` or `.ini` name is read as INI;
+- `pyproject.toml` and `setup.cfg` are read in their own layouts;
+- any other name is read as TOML, with a `[tool.bumpversion]` table.
+
+A path that does not exist fails with `config file <path> does not exist`. A file with no bumpversion
+section fails with `no bumpversion configuration found in <path>`.
 
 ## TOML
 
-The native format. Everything lives under `[tool.bumpversion]`, per-file entries are an array of tables, and per-component settings are nested tables:
+The native format. Everything lives under `[tool.bumpversion]`, each file is an entry in an array of
+tables, and each component's settings sit under `parts`. This `pyproject.toml` keeps the version in
+two places:
 
-{{< example path="pyproject/pyproject.toml" >}}
+```toml {title="pyproject.toml"}
+[project]
+name = "widget"
+version = "0.3.1"
 
-Running against it produces:
+[tool.bumpversion]
+current_version = "0.3.1"
+commit = true
+tag = true
+tag_name = "v{new_version}"
+message = "chore(release): {current_version} → {new_version}"
 
-{{< terminal name="pyproject" >}}
+[[tool.bumpversion.files]]
+filename = "pyproject.toml"
 
-Two details worth noting in that output:
+[[tool.bumpversion.files]]
+filename = "src/widget/__init__.py"
+```
 
-- `[project].version` and `[tool.bumpversion].current_version` are both rewritten, because `pyproject.toml` is listed as a file *and* is the config file.
-- The tag name and commit message come from the `tag_name` and `message` templates in the config.
+Both `version` under `[project]` and `current_version` hold `0.3.1`, so the entry for
+`pyproject.toml` rewrites both. The config file is rewritten whether or not it is listed.
 
 ### Regexes in TOML
 
-The `parse` key is a regex, and regexes are full of backslashes. Use a TOML **literal string** (single quotes) so they are taken as written:
+The `parse` key is a regex, and regexes are full of backslashes. Use a TOML literal string (single
+quotes), which takes them as written:
 
 ```toml
 parse = '(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)'
 ```
 
-In a basic string (double quotes) every backslash has to be doubled, which is easy to get wrong:
+In a basic string (double quotes), every backslash has to be doubled:
 
 ```toml
 parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)"
@@ -56,35 +88,49 @@ parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)"
 
 ## INI
 
-`.bumpversion.cfg` and `setup.cfg` use the legacy INI layout from `bump2version`, supported so an existing project works unchanged:
+`.bumpversion.cfg` and `setup.cfg` use the INI layout that `bump2version` used, so an existing
+project keeps working. A `setup.cfg` for a package whose version is in `setup.cfg` and in
+`widget/__init__.py`, with one glob of documentation files:
 
-{{< example path="setup-cfg/setup.cfg" >}}
+```ini {title="setup.cfg"}
+[metadata]
+name = widget
+version = 4.2.0
+
+[bumpversion]
+current_version = 4.2.0
+commit = True
+tag = True
+tag_name = release-{new_version}
+serialize =
+    {major}.{minor}.{patch}
+
+[bumpversion:file:setup.cfg]
+
+[bumpversion:file:widget/__init__.py]
+
+[bumpversion:glob:docs/*.rst]
+```
 
 The differences from TOML:
 
-- **Global keys** go in `[bumpversion]`.
-- **Per-file entries** are their own sections, named `[bumpversion:file:<path>]`. A disambiguating suffix is allowed, so two entries can target the same file: `[bumpversion:file(version heading):CHANGELOG.md]`.
-- **Glob entries** are `[bumpversion:glob:<pattern>]`. `glob_exclude` is not supported in INI.
-- **Component entries** are `[bumpversion:part:<name>]`.
-- **Values are unquoted**, and booleans accept `True` / `False` as well as `true` / `false`.
-- **Lists** are written one item per line (indented), or comma-separated on one line:
+- Global keys go in `[bumpversion]`.
+- Each file entry is its own section, named `[bumpversion:file:<path>]`.
+- A glob entry is `[bumpversion:glob:<pattern>]`, and a component entry is
+  `[bumpversion:part:<name>]`.
+- Values are not quoted. Booleans accept `True` and `False` as well as `true` and `false`.
+- A list is written one item per line, indented, or comma-separated on one line.
+- The literal value `None` means unset.
+- `glob_exclude` is not supported in INI. Use TOML for that.
 
-  ```ini
-  serialize =
-      {major}.{minor}.{patch}-{release}
-      {major}.{minor}.{patch}
-  ```
+> [!WARNING]
+> The INI reader currently prints lines that start with `=>` to stdout while it reads the file,
+> including for `show`. A script that captures the output of `bumpversion show` in a `setup.cfg` or
+> `.bumpversion.cfg` project captures those lines too. TOML projects are not affected.
 
-- The literal value `None` means "unset" for most keys.
-- In `[bumpversion:part:<name>]`, `values` must be multi-line or comma-separated — a bare single value is not accepted.
+## Existing bump-my-version and bump2version projects
 
-In `setup.cfg`, sections unrelated to `bumpversion` are ignored silently. In `.bumpversion.cfg` — a file that exists only for this tool — an unrecognized section is reported as a diagnostic.
-
-> [!NOTE]
-> The INI parser currently prints a few `=> section: …` debug lines to stdout while reading the file. They come from the underlying [`serde-ini-spanned`](https://github.com/romnn/serde-ini-spanned) parser and are harmless, but they do clutter the output — TOML is the quieter choice for a new project.
-
-## Choosing a file
-
-- **New project** — `.bumpversion.toml`. It is found first and keeps release configuration out of your package manifest.
-- **Python project** — `[tool.bumpversion]` in `pyproject.toml`, next to the rest of your tooling.
-- **Existing `bump2version` project** — leave `setup.cfg` or `.bumpversion.cfg` where it is; it is read as-is.
+The TOML and INI layouts are the ones bump-my-version and bump2version use, so an existing config file
+is read in place. Two parts are not implemented yet: reading a version from `Cargo.toml`, and CalVer
+formatting. The [version scheme]({{< ref "/docs/configuration/versioning.md" >}}) page shows the
+date-based alternative.
