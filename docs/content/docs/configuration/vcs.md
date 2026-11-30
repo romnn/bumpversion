@@ -22,6 +22,7 @@ tag = true
 Before it changes anything, a bump refuses to run while a tracked file has uncommitted changes:
 
 ```text
+$ bumpversion patch
 error: working directory is not clean
 
   README.md

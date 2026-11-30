@@ -10,15 +10,29 @@ aliases:
 
 # Getting started
 
-This takes a project from an installed binary to its first bump: a config file, a preview of every
-change, and the bump itself, which commits and tags the result. It assumes a Git repository in
+This takes a project from installing bumpversion to its first bump: a config file, a preview of
+every change, and the bump itself, which commits and tags the result. It assumes a Git repository in
 which the version appears in a few files.
 
 ## 1. Install bumpversion
 
-Install it as the [README's installation section](https://github.com/romnn/bumpversion#installation)
-shows. Homebrew installs a prebuilt binary, the quickest option. Cargo compiles from source, so it
-takes longer. Prebuilt archives for Linux, macOS and Windows are attached to each
+Homebrew installs a prebuilt binary, the quickest option. Cargo compiles from source, so it takes
+longer.
+
+{{< tabs group="install" >}}
+{{< tab name="brew" label="Homebrew" >}}
+```bash
+brew install --cask romnn/tap/bumpversion
+```
+{{< /tab >}}
+{{< tab name="cargo" label="Cargo" >}}
+```bash
+cargo install --locked bumpversion-cli
+```
+{{< /tab >}}
+{{< /tabs >}}
+
+Prebuilt archives for Linux, macOS and Windows are also attached to each
 [GitHub release](https://github.com/romnn/bumpversion/releases).
 
 Check that the binary runs:
@@ -28,14 +42,31 @@ Check that the binary runs:
 ## 2. Start in a Git repository
 
 bumpversion runs `git` for every command, so run it inside a repository. Outside one, even `show`
-fails with a git error. A bump also refuses to run while a tracked file has uncommitted changes, so
-commit your work first. Untracked files do not block the check, but the config file has to be committed before the first bump (step 3). [Commits and tags]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}})
+fails with a git error.
+
+A bump also refuses to run while a tracked file has uncommitted changes, so commit your work first.
+Untracked files do not count. [Commits and tags]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}})
 covers the check.
 
 ## 3. Write `.bumpversion.toml`
 
 Create `.bumpversion.toml` at the repository root. This example is for a project whose version is
-in `Cargo.toml` and `README.md`:
+in two files:
+
+```toml {title="Cargo.toml"}
+[package]
+name = "widget"
+version = "1.4.2"
+edition = "2024"
+```
+
+```markdown {title="README.md"}
+# widget 1.4.2
+
+Install with `cargo add widget@1.4.2`.
+```
+
+The config names both:
 
 ```toml {title=".bumpversion.toml"}
 [tool.bumpversion]
@@ -54,26 +85,20 @@ Each part of it does one job:
 
 - `current_version` is the version the repository has now.
 - Each `[[tool.bumpversion.files]]` entry names one file. Every occurrence of the current version in
-  that file is replaced.
+  that file is replaced, so both lines of `README.md` change.
 - `commit = true` commits the changed files, and `tag = true` tags the commit. Both default to
   `false`, so a bump without them only edits files.
 
-The config file is updated and committed with the release too, so it is never listed. These are the two files that already hold the version:
+The config file is not listed because bumpversion always rewrites its `current_version` and commits
+it with the release. That is also why it has to be committed before the first bump: git cannot
+stage a file it does not track, and the bump fails at that step.
 
-```toml {title="Cargo.toml"}
-[package]
-name = "widget"
-version = "1.4.2"
-edition = "2024"
-```
+> [!TIP]
+> In a Rust project, `Cargo.lock` also records the crate's version, and a workspace has version
+> requirements between its crates. [Rust projects]({{< ref "/docs/rust.md" >}}) keeps both in the
+> release commit.
 
-```markdown {title="README.md"}
-# widget 1.4.2
-
-Install with `cargo add widget@1.4.2`.
-```
-
-The config has to be committed before the first bump. bumpversion stages it with the release, and a file that git does not track makes that step fail. Commit it with your other files, and tag the current version, so that the repository has a release to bump from:
+Commit the config, and tag the current version so that the repository has a release to bump from:
 
 ```bash
 git add .bumpversion.toml
@@ -104,7 +129,7 @@ $ bumpversion --dry-run --verbose patch
  [DRY-RUN] [new version]
  [DRY-RUN] 	1.4.3
  [DRY-RUN] 
- [DRY-RUN] [./Cargo.toml]
+ [DRY-RUN] [/tmp/widget/Cargo.toml]
  [DRY-RUN] 	replacing `{current_version}` (1.4.2) with `{new_version}` (1.4.3)
  [DRY-RUN] 
  [DRY-RUN] 	Differences (-before|+after):
@@ -114,7 +139,7 @@ $ bumpversion --dry-run --verbose patch
  [DRY-RUN] 	+version = "1.4.3"
  [DRY-RUN] 	 edition = "2024"
  [DRY-RUN] 
- [DRY-RUN] [./README.md]
+ [DRY-RUN] [/tmp/widget/README.md]
  [DRY-RUN] 	replacing `{current_version}` (1.4.2) with `{new_version}` (1.4.3)
  [DRY-RUN] 
  [DRY-RUN] 	Differences (-before|+after):
@@ -124,7 +149,7 @@ $ bumpversion --dry-run --verbose patch
  [DRY-RUN] 	-Install with `cargo add widget@1.4.2`.
  [DRY-RUN] 	+Install with `cargo add widget@1.4.3`.
  [DRY-RUN] 
- [DRY-RUN] [./.bumpversion.toml]
+ [DRY-RUN] [/tmp/widget/.bumpversion.toml]
  [DRY-RUN] 	replacing `{current_version}` (1.4.2) with `{new_version}` (1.4.3)
  [DRY-RUN] 
  [DRY-RUN] 	Differences (-before|+after):
@@ -138,9 +163,9 @@ $ bumpversion --dry-run --verbose patch
  [DRY-RUN] [pre-commit]
  [DRY-RUN] 	no pre-commit hooks defined
  [DRY-RUN] [commit]
- [DRY-RUN] 	   add ./Cargo.toml
- [DRY-RUN] 	   add ./README.md
- [DRY-RUN] 	   add ./.bumpversion.toml
+ [DRY-RUN] 	   add /tmp/widget/Cargo.toml
+ [DRY-RUN] 	   add /tmp/widget/README.md
+ [DRY-RUN] 	   add /tmp/widget/.bumpversion.toml
  [DRY-RUN] 	commit Bump version: 1.4.2 → 1.4.3
  [DRY-RUN] [tag]
  [DRY-RUN] 	tag = v1.4.3
@@ -150,18 +175,20 @@ $ bumpversion --dry-run --verbose patch
  [DRY-RUN] 	no post-commit hooks defined
 ```
 
-Read the report from top to bottom. Each file gets a block with its replacement and a diff. The
-commit lists the files it stages with its message, and the tag block shows the tag name. Every line
-carries the `[DRY-RUN]` prefix, so a preview is never mistaken for a record of a change.
+Read the report from top to bottom:
 
-Without `--verbose`, a successful bump prints nothing at all. [CLI reference]({{< ref "/docs/commands/cli-reference.md#verbosity" >}})
-explains the levels.
+- Each file gets a block headed by its absolute path, here in a repository at `/tmp/widget`, with
+  the replacement and a diff.
+- The commit block lists the files it stages, then the message.
+- The tag block shows the tag name and message.
 
 ## 6. Make the bump
 
 {{< command "bumpversion patch" >}}
 
-A successful bump prints nothing. The files are rewritten, then committed and tagged:
+Without `--verbose`, a successful bump prints nothing. The
+[CLI reference]({{< ref "/docs/commands/cli-reference.md#verbosity" >}}) explains the levels. The
+files are rewritten, then committed and tagged:
 
 ```text
 $ git log -1 --format=%s

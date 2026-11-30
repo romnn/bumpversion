@@ -1,7 +1,7 @@
 ---
 title: Releasing from CI
 description: Run a bump from GitHub Actions so the release commit and tag come from the repository, check the release config on pull requests, and read the version in later jobs.
-weight: 5
+weight: 6
 ---
 
 # Releasing from CI
@@ -10,6 +10,18 @@ Running the bump in CI makes the release commit and tag reproducible. It also ke
 the repository rather than on one person's machine.
 
 ## Manual release workflow
+
+The workflow installs bumpversion with [mise](https://mise.jdx.dev), from the repository's
+`mise.toml`, next to the rest of the toolchain:
+
+```toml {title="mise.toml"}
+[tools]
+"github:romnn/bumpversion" = { version = "latest", asset_pattern = "bumpversion_*_linux_amd64.tar.gz" }
+```
+
+`latest` takes the newest release, and an exact version such as `"0.0.14"` pins it. The pattern selects
+the Linux x86_64 `bumpversion` archive. Each release also ships
+`cargo-bumpversion` archives, and a plain name match would take them too.
 
 A `workflow_dispatch` job takes the component to bump, does the bump, and pushes the commit and tag. Its config must set `commit = true` and `tag = true`, because both default to `false`:
 
@@ -35,6 +47,9 @@ jobs:
         with:
           # bumpversion reads tag state, and the release commit is pushed back.
           fetch-depth: 0
+          # A personal access token or GitHub App token that can push, so the
+          # pushed tag starts the publish workflow.
+          token: ${{ secrets.RELEASE_TOKEN }}
       - uses: jdx/mise-action@v5
       - name: Configure git author
         run: |
@@ -48,24 +63,18 @@ jobs:
         run: git push --follow-tags
 ```
 
-Two details matter:
+Three details matter:
 
 - **`fetch-depth: 0`.** A shallow clone has no tags. Without them, bumpversion cannot see the last
   release: `current_tag` comes out empty, `distance_to_latest_tag` comes out as `0`, and the warning
   about a config that disagrees with the last tag never appears.
 - **A Git author must be configured.** A fresh runner has none, and the commit step fails without one.
+- **The push uses a token of its own.** `actions/checkout` stores the `token` it is given for later
+  `git push` calls. With the default `GITHUB_TOKEN`, the pushed tag would not start the
+  [publish workflow](#publishing-on-the-tag).
 
 The preview step is optional. It writes the full report to the job log, so the diff of a release can be
 read later without checking out the commit.
-
-To pin bumpversion with the rest of the toolchain, add it to `mise.toml`:
-
-```toml
-[tools]
-"github:romnn/bumpversion" = { version = "latest", asset_pattern = "bumpversion_*_linux_amd64.tar.gz" }
-```
-
-The pattern selects the Linux x86_64 `bumpversion` archive. Each release also ships `cargo-bumpversion` archives, and a plain name match would take them too.
 
 ## Publishing on the tag
 
@@ -81,9 +90,6 @@ on:
 
 Separate workflows mean that a failed publish can run again against the same tag, without bumping the
 version a second time.
-
-A push that uses the built-in `GITHUB_TOKEN` does not start other workflows. Either push with a personal
-access token or a GitHub App token, or dispatch the publish workflow explicitly.
 
 ## Checking the config on pull requests
 
@@ -105,18 +111,11 @@ A build that needs the version it is producing can read it from the config, with
 
 ```yaml
 - id: version
-  env:
-    # Keeps the info lines out of stdout, so the last line is the value.
-    RUST_LOG: warn
   run: |
     set -o pipefail
-    # The last line is the value: a warning about a tag mismatch can print before it.
+    # Warnings, such as a tag mismatch, print to stdout before the value, so keep the last line.
     version=$(bumpversion show current_version | tail -n 1)
     echo "version=$version" >> "$GITHUB_OUTPUT"
 ```
 
 Downstream steps then use `${{ steps.version.outputs.version }}`.
-
-> [!WARNING]
-> In a `setup.cfg` or `.bumpversion.cfg` project, the INI reader prints debug lines to stdout before the value. The step keeps only the last line, so they stay out of the output. See
-> [Config file formats]({{< ref "/docs/configuration/formats.md#ini" >}}).

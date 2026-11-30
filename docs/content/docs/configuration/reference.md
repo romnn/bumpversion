@@ -8,8 +8,8 @@ weight: 6
 
 Every configuration key, with its type and default. Keys are written as they appear in a TOML file.
 The INI layout uses the same names, with different sections; see
-[Config file formats]({{< ref "/docs/configuration/formats.md#ini" >}}). Each setting also has a
-command-line flag, listed in the [CLI reference]({{< ref "/docs/commands/cli-reference.md" >}}).
+[Config file formats]({{< ref "/docs/configuration/formats.md#ini" >}}). Most global
+settings also have a command-line flag, listed in the [CLI reference]({{< ref "/docs/commands/cli-reference.md" >}}).
 
 ## Global keys
 
@@ -108,8 +108,7 @@ different set:
 
 | Template | Accepts |
 | --- | --- |
-| `search`, `replace` | Every placeholder below, except the bare component names such as `{major}`. |
-| `message`, `tag_message` | Every placeholder below, except the bare component names. |
+| `search`, `replace`, `message`, `tag_message` | Every placeholder below, except the bare component names such as `{major}`. |
 | `tag_name` | `{new_version}` only. |
 | `serialize` | The bare component names, such as `{major}`, and `{now}` or `{utcnow}` with a format. |
 

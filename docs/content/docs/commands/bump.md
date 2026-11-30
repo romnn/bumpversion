@@ -30,7 +30,7 @@ diff, the commit message and the tag, and no side effects.
 bumpversion patch                       # shorthand for the standard components
 bumpversion bump patch                  # explicit; works for any component
 bumpversion bump pre_label              # a component you defined in `parse`
-bumpversion --new-version 2.0.0    # set the version directly
+bumpversion --new-version 2.0.0         # set the version directly
 ```
 
 `major`, `minor` and `patch` are commands of their own because most projects use them. Any other
@@ -40,26 +40,14 @@ component, which is a named capture group in your
 `--new-version` skips the arithmetic and writes the version you give it, through the version scheme. With the default scheme a pre-release label is dropped, so `2.0.0-rc.1` writes `2.0.0`. Use it for a release that
 does not come from incrementing a component.
 
-## Preview first
+## Previewing and the verbose report
 
-`--dry-run` (or `-n`) writes nothing: no file is touched, no commit is made, and no hook runs. With
-`--verbose` it prints the whole result:
+`--dry-run` (or `-n`) writes nothing: no file is touched, no commit is made, and no hook runs. The
+[getting started guide]({{< ref "/docs/getting-started.md#5-preview-the-bump" >}}) shows the full
+report of a dry run for a small project.
 
-```bash
-bumpversion --dry-run --verbose patch
-```
-
-The [getting started guide]({{< ref "/docs/getting-started.md#5-preview-the-bump" >}}) shows the full
-report for a small project.
-
-## The verbose report
-
-Verbosity sets how much of the report is printed:
-
-- `-v` prints the report: the versions, one block per file, the hooks, the commit and the tag.
-- `-vv` adds the components under each version. It is the fastest way to see why a bump produced the
-  number it did.
-- `-vvv` prints the same as `-vv`.
+`-v` prints the report, and `-vv` adds the components under each version. That is the fastest way
+to see why a bump produced the number it did. The report begins:
 
 ```text
 $ bumpversion --dry-run -vv patch
@@ -88,9 +76,8 @@ The report is made of these blocks, in order:
 Under `--dry-run`, every line starts with `[DRY-RUN]`, so a preview is never mistaken for a record of
 a change.
 
-> [!WARNING]
-> Without `-v`, a successful bump prints nothing. Errors are still printed. See
-> [Verbosity]({{< ref "/docs/commands/cli-reference.md#verbosity" >}}).
+Without `-v`, a successful bump prints nothing. See
+[Verbosity]({{< ref "/docs/commands/cli-reference.md#verbosity" >}}).
 
 ## Overriding config for one run
 
@@ -110,13 +97,3 @@ bumpversion patch --allow-dirty
 `--current-version` and `--new-version` override the versions. `--parse` and `--serialize` override the
 scheme. `--search` and `--replace` override the templates. `--tag-name`, `--tag-message` and `--message`
 override the commit and tag templates.
-
-## Safety
-
-- **A bump stops on uncommitted changes to tracked files.** The release commit then holds only the
-  version change. See [Commits and tags]({{< ref "/docs/configuration/vcs.md" >}}).
-- **A missing configured file fails the run.** A file that no longer contains the version is left
-  unchanged, and its block says `no changes`. Read the report before you commit. See
-  [Files to rewrite]({{< ref "/docs/configuration/files.md#missing-files-and-missing-versions" >}}).
-- **A failed hook aborts the bump.** A failed post-commit hook runs after the commit and the tag, so it
-  cannot undo them. See [Recovering from a failed bump]({{< ref "/docs/recovering.md" >}}).

@@ -71,11 +71,9 @@ additional_files = ["Cargo.lock"]
 filename = "Cargo.toml"
 ```
 
-`cargo metadata` rewrites the lockfile as a side effect of resolving the workspace. Prefer it over
-`cargo update`, which re-resolves every dependency and turns a release into an unreviewed dependency
-upgrade. The [hooks documentation][lockfile] works the pattern through in full.
+The [Rust projects guide][lockfile] explains the hook and covers workspaces.
 
-[lockfile]: https://romnn.github.io/bumpversion/docs/configuration/hooks/#rust-keeping-cargolock-in-the-release-commit
+[lockfile]: https://romnn.github.io/bumpversion/docs/rust/#keeping-cargolock-in-the-release-commit
 
 The [configuration reference](https://romnn.github.io/bumpversion/docs/configuration/reference/) lists
 every key, and the [version scheme](https://romnn.github.io/bumpversion/docs/configuration/versioning/)

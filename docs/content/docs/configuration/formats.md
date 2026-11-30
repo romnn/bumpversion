@@ -32,7 +32,7 @@ and the search goes on. If no file has a usable section, the run fails with
 
 ## Using another file name
 
-`--config-file <path>` reads one file instead of searching. Give an absolute path: a relative one is not rewritten yet, and a debug build panics on it. The format follows the file name:
+`--config-file <path>` reads one file instead of searching. Give an absolute path: a relative one is not supported yet. The format follows the file name:
 
 - a `.cfg` or `.ini` name is read as INI;
 - `pyproject.toml` and `setup.cfg` are read in their own layouts;
@@ -67,7 +67,7 @@ filename = "src/widget/__init__.py"
 ```
 
 Both `version` under `[project]` and `current_version` hold `0.3.1`, so the entry for
-`pyproject.toml` rewrites both. The config file is rewritten whether or not it is listed.
+`pyproject.toml` rewrites both.
 
 ### Regexes in TOML
 
@@ -129,5 +129,5 @@ The differences from TOML:
 ## Existing bump-my-version and bump2version projects
 
 The TOML and INI layouts are the ones bump-my-version and bump2version use, so an existing config file
-is read in place. Two parts are not implemented yet: reading a version from `Cargo.toml`, and CalVer
-formatting.
+is read in place. [Moving from bump-my-version]({{< ref "/docs/migrating.md" >}}) lists what is not
+supported yet.

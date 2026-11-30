@@ -34,8 +34,9 @@ new_version=2.0.0
 
 ## Optional components and pre-release ladders
 
-A component is optional when it has an `optional_value`. The pre-release example below shows how a pattern that names an optional component stops applying once that component reaches its optional value. That is how a pre-release ladder
-collapses back into a plain release.
+A component is optional when it has an `optional_value`. A `serialize` pattern that names the
+component is skipped while the component holds that value, so the next pattern writes the version.
+That is how a pre-release ladder collapses back into a plain release.
 
 This config walks a version through `alpha`, `beta`, `rc` and `final`:
 
@@ -43,12 +44,8 @@ This config walks a version through `alpha`, `beta`, `rc` and `final`:
 [tool.bumpversion]
 current_version = "1.2.0-alpha.1"
 
-# TOML literal strings (single quotes) keep regex backslashes as written —
-# no doubling, unlike the basic "..." strings.
 parse = '(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(\-(?P<pre_label>[a-z]+)\.(?P<pre_n>\d+))?'
 
-# The labelled pattern writes the version while pre_label is set. Once pre_label
-# is final (its optional_value), the plain pattern writes the release.
 serialize = [
   "{major}.{minor}.{patch}-{pre_label}.{pre_n}",
   "{major}.{minor}.{patch}",
@@ -88,28 +85,38 @@ new_version=1.2.1-alpha.0
 - `pre_label` advances the stage and resets the number below it: `alpha.1` becomes `beta.0`.
 - `minor` bumps a component above the pre-release group, so everything below it resets. `pre_label`
   returns to the first of its `values`.
-- `patch` on `1.2.0-alpha.1` gives `1.2.1-alpha.0`, which reopens a pre-release nobody asked for. The
-  next section fixes that.
+- `patch` on `1.2.0-alpha.1` gives `1.2.1-alpha.0`, which reopens a pre-release nobody asked for.
+  [Resetting to something other than the first value](#resetting-to-something-other-than-the-first-value)
+  fixes that.
+
+A reset sends `pre_n` to `0`, which is why `beta` starts at `beta.0`. To start each stage at `1`,
+give `pre_n` a `first_value`:
+
+```toml
+[tool.bumpversion.parts.pre_n]
+first_value = "1"
+```
+
+`bumpversion show-bump pre_label` on `1.2.0-alpha.1` then gives `1.2.0-beta.1`.
+
+### Cutting the release
+
+The last stage is `rc`. Bumping `pre_label` once more moves it to `final`, its optional value, so
+the labelled pattern no longer applies and the release is a plain version:
+
+```text
+$ bumpversion show-bump pre_label
+old_version=1.2.0-rc.2
+new_version=1.2.0
+```
+
+`bumpversion bump pre_label` makes that release, with the commit and tag a bump makes.
 
 ## Component settings
 
 `[tool.bumpversion.parts.<name>]` configures one component. The name must match a capture group in
-`parse`:
-
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `values` | list of strings | The allowed values, in order. Without it the component is numeric. |
-| `optional_value` | string | The value that may be left out of the serialized version. |
-| `independent` | bool | The component does not reset when a higher component is bumped. |
-| `first_value` | string | The value a reset goes to. |
-| `always_increment` | bool | Increment the component on every bump. |
-| `depends_on` | string | The component this one depends on. |
-
-```toml
-[tool.bumpversion.parts.pre_label]
-values = ["alpha", "beta", "rc", "final"]
-optional_value = "final"
-```
+`parse`, and the [key reference]({{< ref "/docs/configuration/reference.md#per-component-keys" >}})
+lists every key.
 
 A component with `values` moves to the next entry in the list. Bumping past the last entry fails with
 `the component has already the maximum value among [...] and cannot be bumped`. A numeric component
@@ -139,21 +146,24 @@ old_version=1.2.0-alpha.1
 new_version=1.2.1
 ```
 
+The cost is that no bump enters a pre-release any more: `pre_label` already holds its last value, so
+`bumpversion bump pre_label` on `1.2.1` fails with
+`the component has already the maximum value among [...] and cannot be bumped`. Start the next
+pre-release by giving the version itself, then let `pre_n` and `pre_label` walk the ladder again:
+
+```bash
+bumpversion --new-version 1.3.0-alpha.1
+```
+
 ## Dates in a version
 
 `calver_format` is accepted, but CalVer formatting is not implemented. A date placeholder such as `{now:%Y%m%d}` is filled in with the day the command runs, so a release made on a later day cannot find the version an earlier day wrote.
 
 ## Overriding the version directly
 
-Some releases do not follow from a component bump. `--new-version` sets the target and skips component
-selection:
-
-```bash
-bumpversion --new-version 2.0.0-rc.1
-```
-
-`--current-version` sets the version to start from, for a config file that has drifted from the
-repository.
+A release that does not follow from a component bump sets the version with `--new-version`, as
+[Bumping]({{< ref "/docs/commands/bump.md#selecting-a-component" >}}) shows. `--current-version` sets the
+version to start from, for a config file that has drifted from the repository.
 
 ## Per-file schemes
 

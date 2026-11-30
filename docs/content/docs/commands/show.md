@@ -20,7 +20,7 @@ old_version=1.4.2
 new_version=1.4.3
 ```
 
-The two `name=value` lines are plain text, not shell code. Read a value from them with `sed`:
+The output is two `name=value` lines. Read a value from them with `sed`:
 
 ```bash
 set -o pipefail
@@ -39,8 +39,9 @@ $ bumpversion show current_version
 1.4.2
 ```
 
-- With **one variable**, the output is the bare value, ready to capture in a shell variable:
-  `version=$(bumpversion show current_version)`.
+- With **one variable**, the output is the bare value. A warning, such as a configured version that
+  differs from the last tag, prints to stdout before it, so a script keeps the last line:
+  `version=$(bumpversion show current_version | tail -n 1)`.
 - With **two or more**, the output is one `name=value` line per variable:
 
 ```text
@@ -61,8 +62,8 @@ way to check that a `glob` matches what you expected. The paths are absolute:
 
 ```text
 $ bumpversion show files
-/path/to/monorepo/packages/cli/package.json
-/path/to/monorepo/packages/core/package.json
+/tmp/monorepo/packages/cli/package.json
+/tmp/monorepo/packages/core/package.json
 ```
 
 A name that is not a variable is a warning, not an error. The command still exits with `0`, so a typo

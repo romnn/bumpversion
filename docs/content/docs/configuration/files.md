@@ -51,6 +51,23 @@ replace  = '"version": "{new_version}"'
 Now only the manifest's own `version` key matches. `search` and `replace` are per-file overrides of
 the global keys.
 
+In a Rust crate, an external dependency can have the same version as the crate itself, and a bare
+`{current_version}` would change it too. A multi-line search takes the package name as context:
+
+```toml
+[[tool.bumpversion.files]]
+filename = "Cargo.toml"
+search = '''
+name = "widget"
+version = "{current_version}"'''
+replace = '''
+name = "widget"
+version = "{new_version}"'''
+```
+
+With that entry, `smallbitset = "1.4.2"` under `[dependencies]` keeps its version, and only the
+`[package]` version changes.
+
 ## Globs
 
 A `glob` entry expands to every matching file, so a monorepo needs one entry rather than one per
@@ -64,8 +81,17 @@ glob = "packages/*/package.json"
 glob_exclude = ["packages/internal/package.json"]
 ```
 
-Wildcards match regardless of case. A `*` matches within one directory level, so `packages/*/package.json` does not reach `packages/x/y/package.json`, while `**` matches at any depth. A broad pattern can still take in files you did not mean, so use `glob_exclude` for those. A glob resolves from the directory bumpversion runs in, and `--dir` does not change that. A glob that matches nothing is not an error: a literal `filename` is what fails when its file is missing. A name with no wildcard has to
-be spelled as the file is spelled on a file system that distinguishes case.
+How patterns match:
+
+- Wildcards match regardless of case. A name with no wildcard has to be spelled as the file is
+  spelled on a file system that distinguishes case.
+- A `*` matches within one directory level, so `packages/*/package.json` does not reach
+  `packages/x/y/package.json`. A `**` matches at any depth.
+- A glob resolves from the directory bumpversion runs in, and `--dir` does not change that.
+- A glob that matches nothing is not an error. Only a literal `filename` fails when its file is
+  missing.
+
+A broad pattern can take in files you did not mean, so use `glob_exclude` for those.
 
 The same file can be named by more than one entry. Each entry's changes are applied in config order.
 
@@ -74,7 +100,8 @@ The same file can be named by more than one entry. Each entry's changes are appl
 A configured file that does not exist fails the run:
 
 ```text
-error: io error for ./README.md
+$ bumpversion patch
+error: io error for /tmp/widget/README.md
 
 Caused by:
   No such file or directory (os error 2)
@@ -102,8 +129,9 @@ additional_files = ["Cargo.lock", "CHANGELOG.md"]
   committed too. List a narrower path or a glob to avoid that.
 - Each entry is staged with `git add`, so modified, deleted, new and renamed files under it are all
   committed. bumpversion stages nothing outside the listed paths, and ignored files are skipped. A file that is already staged goes into the commit too.
-- Changes to the files from `[[files]]` entries and to the config file are staged only for files git
-  already tracks.
+- The files from `[[files]]` entries and the config file are staged with `git add --update`, which
+  needs files git already tracks. An untracked one fails the bump at that step with
+  `failed to stage the release files`, so commit them before the first bump.
 
-For a Rust project, the [Cargo.lock example]({{< ref "/docs/configuration/hooks.md#rust-keeping-cargolock-in-the-release-commit" >}})
+For a Rust project, the [Cargo.lock example]({{< ref "/docs/rust.md#keeping-cargolock-in-the-release-commit" >}})
 shows the whole pattern: a hook that refreshes the lockfile, and the entry that stages it.

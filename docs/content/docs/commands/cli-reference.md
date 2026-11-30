@@ -6,57 +6,59 @@ weight: 3
 
 # CLI reference
 
-Every flag below is global, except `-V, --version`: it is accepted at the top level and on every subcommand. Most flags also
-read an environment variable named `BUMPVERSION_` plus the flag name in upper snake case, so
-`--tag-name` reads `BUMPVERSION_TAG_NAME`. The exceptions are `-v`, `-q`, `-h` and `-V`, which read no
-variable, and `--log`, which reads `BUMPVERSION_LOG_LEVEL`.
+Every flag is accepted before the command and after it, except `-V`, which works only before it.
+
+A flag can also be set through an environment variable named `BUMPVERSION_` plus the flag name in
+upper snake case: `--tag-name` reads `BUMPVERSION_TAG_NAME`, and `--no-commit` reads
+`BUMPVERSION_NO_COMMIT`. The exceptions are `-v`, `-q`, `-h` and `-V`, which read none, and `--log`,
+which reads `BUMPVERSION_LOG_LEVEL`.
 
 ## General
 
-| Flag | Environment variable | Meaning |
-| --- | --- | --- |
-| `--dir <path>` | `BUMPVERSION_DIR` | The repository directory to run in. Defaults to the current directory. |
-| `--config-file <path>` | `BUMPVERSION_CONFIG_FILE` | Read this file instead of searching. See [Config file formats]({{< ref "/docs/configuration/formats.md#using-another-file-name" >}}). |
-| `--color <choice>` | `BUMPVERSION_COLOR` | `auto`, `always`, `always-ansi` or `never`. `auto` colors the output only when stdout is a terminal. |
-| `-v`, `--verbose` | | Print more of the report. Repeat it for more detail. See [Verbosity](#verbosity). |
-| `-q`, `--quiet` | | Print no report, which is the default. Cannot be combined with `-v`. |
-| `--log <level>` | `BUMPVERSION_LOG_LEVEL` | The level of diagnostics, such as warnings. Defaults to `WARN`. `RUST_LOG` overrides it when set. |
-| `-h`, `--help` | | Print the help. |
-| `-V`, `--version` | | Print the version. |
+| Flag | Meaning |
+| --- | --- |
+| `--dir <path>` | The repository directory to run in. Defaults to the current directory. |
+| `--config-file <path>` | Read this file instead of searching. See [Config file formats]({{< ref "/docs/configuration/formats.md#using-another-file-name" >}}). |
+| `--color <choice>` | `auto`, `always`, `always-ansi` or `never`. `auto` colors the output only when stdout is a terminal. |
+| `-v`, `--verbose` | Print more of the report. Repeat it for more detail. See [Verbosity](#verbosity). |
+| `-q`, `--quiet` | Print no report, which is the default. Cannot be combined with `-v`. |
+| `--log <level>` | The level of diagnostics, such as warnings. Defaults to `WARN`. `RUST_LOG` overrides it when set. |
+| `-h`, `--help` | Print the help. |
+| `-V`, `--version` | Print the version. |
 
 ## Version
 
-| Flag | Environment variable | Meaning |
-| --- | --- | --- |
-| `--current-version <version>` | `BUMPVERSION_CURRENT_VERSION` | The version to bump from, overriding the config. |
-| `--new-version <version>` | `BUMPVERSION_NEW_VERSION` | The version to write, skipping component selection. |
-| `--parse <regex>` | `BUMPVERSION_PARSE` | The regex that parses the version string. |
-| `--serialize <pattern>` | `BUMPVERSION_SERIALIZE` | How to format the components back into a version. Repeat the flag for several patterns. |
+| Flag | Meaning |
+| --- | --- |
+| `--current-version <version>` | The version to bump from, overriding the config. |
+| `--new-version <version>` | The version to write, skipping component selection. |
+| `--parse <regex>` | The regex that parses the version string. |
+| `--serialize <pattern>` | How to format the components back into a version. Repeat the flag for several patterns. |
 
 ## Files
 
-| Flag | Environment variable | Meaning |
-| --- | --- | --- |
-| `--search <template>` | `BUMPVERSION_SEARCH` | The string to search for. |
-| `--replace <template>` | `BUMPVERSION_REPLACE` | The string to replace it with. |
-| `--regex`, `--no-regex` | `BUMPVERSION_REGEX`, `BUMPVERSION_NO_REGEX` | Treat `--search` as a regex, or do not. Without a search from `--search` or `BUMPVERSION_SEARCH`, they have no effect. |
-| `--no-configured-files` | `BUMPVERSION_NO_CONFIGURED_FILES` | Skip the files named in the config. Only the config file is rewritten. |
-| `--ignore-missing-files`, `--no-ignore-missing-files` | `BUMPVERSION_IGNORE_MISSING_FILES`, `BUMPVERSION_NO_IGNORE_MISSING_FILES` | Have no effect yet. See [Files to rewrite]({{< ref "/docs/configuration/files.md#missing-files-and-missing-versions" >}}). |
-| `--ignore-missing-version`, `--no-ignore-missing-version` | `BUMPVERSION_IGNORE_MISSING_VERSION`, `BUMPVERSION_NO_IGNORE_MISSING_VERSION` | Have no effect yet. |
+| Flag | Meaning |
+| --- | --- |
+| `--search <template>` | The string to search for. |
+| `--replace <template>` | The string to replace it with. |
+| `--regex`, `--no-regex` | Treat `--search` as a regex, or do not. Without a search from `--search` or `BUMPVERSION_SEARCH`, they have no effect. |
+| `--no-configured-files` | Skip the files named in the config. Only the config file is rewritten. |
+| `--ignore-missing-files`, `--no-ignore-missing-files` | Have no effect yet. See [Files to rewrite]({{< ref "/docs/configuration/files.md#missing-files-and-missing-versions" >}}). |
+| `--ignore-missing-version`, `--no-ignore-missing-version` | Have no effect yet. |
 
 ## Version control
 
-| Flag | Environment variable | Meaning |
-| --- | --- | --- |
-| `-n`, `--dry-run` | `BUMPVERSION_DRY_RUN` | Write nothing; only report. |
-| `--allow-dirty`, `--no-allow-dirty` | `BUMPVERSION_ALLOW_DIRTY`, `BUMPVERSION_NO_ALLOW_DIRTY` | Proceed on a tree with uncommitted changes, or refuse to. |
-| `--commit`, `--no-commit` | `BUMPVERSION_COMMIT`, `BUMPVERSION_NO_COMMIT` | Commit the release, or do not. |
-| `--tag`, `--no-tag` | `BUMPVERSION_TAG`, `BUMPVERSION_NO_TAG` | Create the tag, or do not. |
-| `--sign-tags`, `--no-sign-tags` | `BUMPVERSION_SIGN_TAGS`, `BUMPVERSION_NO_SIGN_TAGS` | Sign the tag, or do not. |
-| `--tag-name <template>` | `BUMPVERSION_TAG_NAME` | The tag name. Accepts `{new_version}` only. |
-| `--tag-message <template>` | `BUMPVERSION_TAG_MESSAGE` | The tag message. |
-| `-m`, `--message <template>` | `BUMPVERSION_MESSAGE` | The commit message. |
-| `--commit-args <args>` | `BUMPVERSION_COMMIT_ARGS` | Extra arguments for `git commit`. |
+| Flag | Meaning |
+| --- | --- |
+| `-n`, `--dry-run` | Write nothing; only report. |
+| `--allow-dirty`, `--no-allow-dirty` | Proceed on a tree with uncommitted changes, or refuse to. |
+| `--commit`, `--no-commit` | Commit the release, or do not. |
+| `--tag`, `--no-tag` | Create the tag, or do not. |
+| `--sign-tags`, `--no-sign-tags` | Sign the tag, or do not. |
+| `--tag-name <template>` | The tag name. Accepts `{new_version}` only. |
+| `--tag-message <template>` | The tag message. |
+| `-m`, `--message <template>` | The commit message. |
+| `--commit-args <args>` | Extra arguments for `git commit`. |
 
 Each `--x` and `--no-x` pair overrides the matching config key for one run. Without either flag, the
 config value stands.
@@ -97,19 +99,64 @@ to read the message.
 
 ## Common errors
 
-| Message | Cause |
-| --- | --- |
-| `no bumpversion configuration found in <dir>` | None of the four config files has a usable section. |
-| `working directory is not clean` | A tracked file has uncommitted changes. Commit them, or pass `--allow-dirty`. |
-| `missing version component to bump` | No component was named and no `--new-version` was given. |
-| `"<name>" is not a version component; expected one of [...]` | The first argument is not a component of `parse`. |
-| `missing current version` | No `current_version` in the config or on the command line. |
-| `could not parse current version "<version>"` | `current_version` does not match `parse`. |
-| `config file <path> does not exist` | `--config-file` names a file that is not there. |
-| `git command failed with exit code 128` | The command ran outside a Git repository. |
+Each entry starts with the message, so a search for it lands here.
 
-## Requirements
+### `no bumpversion configuration found in <dir>`
 
-bumpversion runs `git` for every command, `show` included, so every command must run inside a Git
-repository. Outside one, the run stops with `git command failed with exit code 128`, followed by git's
-own message.
+None of the four config files has a usable section. Run in the repository root, or pass `--dir` or `--config-file`.
+
+### `working directory is not clean`
+
+A tracked file has uncommitted changes. Commit them, or pass `--allow-dirty`.
+
+### `missing version component to bump`
+
+No component was named. Name one, such as `patch`, or pass `--new-version`.
+
+### `"<name>" is not a version component; expected one of [...]`
+
+The first argument is not a component of `parse`. Use one of the names the message lists.
+
+### `missing current version`
+
+No `current_version` in the config. Add it, or pass `--current-version`.
+
+### `could not parse current version "<version>"`
+
+`current_version` does not match `parse`. Fix the version, or the [`parse` pattern]({{< ref "/docs/configuration/versioning.md" >}}).
+
+### `the component has already the maximum value among [...] and cannot be bumped`
+
+The component is at the last of its `values`. Bump a component above it instead.
+
+### `io error for <path>`
+
+A configured `filename` does not exist. Fix the entry; see [Files to rewrite]({{< ref "/docs/configuration/files.md#missing-files-and-missing-versions" >}}).
+
+### `failed to template <template>`
+
+The template names a placeholder it does not accept. The [placeholders]({{< ref "/docs/configuration/reference.md#placeholders" >}}) list what each template takes.
+
+### `<stage> hook failed with exit code <code>`
+
+A setup, pre-commit or post-commit hook exited with an error. [Recovering from a failed bump]({{< ref "/docs/recovering.md" >}}) says what each one leaves behind.
+
+### `failed to create the release commit with exit code <code>`
+
+`git commit` failed, and the rewritten files are staged. [Finish or undo the release]({{< ref "/docs/recovering.md#the-commit-fails-the-changes-are-staged" >}}).
+
+### `version <version> is already tagged`
+
+`finalize` found the release already tagged, so there is nothing to finish.
+
+### `cannot finalize without a previous tagged version`
+
+`finalize` needs a tag for the previous release. Tag the commit that holds it.
+
+### `config file <path> does not exist`
+
+`--config-file` names a file that is not there. Fix the path.
+
+### `git command failed with exit code 128`
+
+Every command runs `git`, `show` included, and this one ran outside a Git repository. Git's own message follows. Run it inside a repository, or pass `--dir`.
