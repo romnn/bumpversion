@@ -1,4 +1,4 @@
-/* The landing page: the title and lead, the install commands as rows, and text links. */
+/* The landing page: the title and lead, and the install commands as rows. */
 .intro__header {
     margin-bottom: 2.5rem;
 }
@@ -15,13 +15,6 @@
     margin: 0;
     font-size: 1.2rem;
     line-height: 1.55;
-}
-
-.intro__links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem 1.5rem;
-    margin: 1.1rem 0 0;
 }
 
 /* Command rows: a copy button at the end, the command in mono, and a label where there is one. */
