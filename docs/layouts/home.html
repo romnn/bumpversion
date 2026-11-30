@@ -1,12 +1,13 @@
 {{- /* bumpversion's landing page: what it is, how to install it, and a real release next to the
-       config that drives it, in place of the theme's default hero. The text and the config come
-       from content/_index.md, the output from the patch-release partial. */ -}}
+       config that drives it, in place of the theme's default hero. The text, the config and the
+       output come from content/_index.md. */ -}}
 {{- define "main" }}
 <div class="landing intro">
     {{- with .Params.intro }}
     <header class="intro__header">
         <h1 class="intro__title">{{ $.Title }}</h1>
         <p class="intro__lead">{{ $.RenderString .lead }}</p>
+        <p class="intro__note">{{ .note }}</p>
         <div class="commands commands--labeled intro__install">
             {{- range .install }}
             <div class="command">
@@ -20,12 +21,8 @@
     {{- with .run }}
     <figure class="intro__run">
         <div class="intro__config prose">{{ $.RenderString (printf "```toml {title=\".bumpversion.toml\"}\n%s```" .config) }}</div>
-        {{- /* The theme's terminal code block, without a copy button: the output is not something to
-               paste. */}}
-        <div class="code code--terminal intro__output">
-            <div class="code__header">{{ partial "recto/icon.html" "terminal" }}<span class="code__title">{{ .command }}</span></div>
-            <div class="code__view"><pre class="code__body"><code>{{ partial "patch-release.html" . }}</code></pre></div>
-        </div>
+        {{- /* A text block, so it turns into a colored `console` block once illumine has one. */}}
+        <div class="intro__output prose">{{ $.RenderString (printf "```text {title=\"Terminal\"}\n%s```" .output) }}</div>
     </figure>
     {{- end }}
     {{- end }}

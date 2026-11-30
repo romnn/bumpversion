@@ -1,4 +1,9 @@
-/* The landing page: the title and lead, the install commands as rows, and a preview of a bump. */
+/* The landing page: the title and lead, the install commands as rows, and a release beside its
+   config, all in one column as wide as the text below it. */
+.intro {
+    max-width: var(--measure);
+}
+
 .intro__header {
     margin-bottom: 2.25rem;
 }
@@ -11,96 +16,44 @@
     letter-spacing: -0.035em;
 }
 
+/* Neither sentence ends on a lone word. */
+.intro__lead,
+.intro__note {
+    text-wrap: pretty;
+}
+
 .intro__lead {
-    margin: 0 0 1.5rem;
+    margin: 0 0 0.4rem;
     font-size: 1.2rem;
     line-height: 1.55;
+}
+
+.intro__note {
+    margin: 0 0 1.5rem;
+    color: var(--muted);
 }
 
 /* A release beside the config that drives it: the config on the left, the terminal on the right,
    and on a phone one above the other. */
 .intro__run {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    align-items: start;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     gap: 1rem;
-    margin: 0 0 3rem;
+    margin: 0 0 3.6rem;
 }
 
-/* The config stays in view beside the output while the reader scrolls through it. */
-.intro__config {
-    position: sticky;
-    top: 1rem;
-}
-
+/* Both panels run to the height of the taller one. */
 .intro__run .code {
+    height: 100%;
     margin: 0;
     font-size: 0.78rem;
     line-height: 1.5;
-}
-
-/* The terminal is dark in both themes, so the output stands apart from the config beside it. */
-.intro__output {
-    color-scheme: dark;
-}
-
-/* The command is what the reader types, so it reads at full strength. */
-.intro__output .code__title {
-    color: var(--code-text);
-}
-
-/* The terminal's colors, from the theme's dark Carbonfox code colors. */
-.t-red {
-    color: #ff7eb6;
-}
-
-.t-green {
-    color: #25be6a;
-}
-
-.t-yellow {
-    color: #f1c21b;
-}
-
-.t-blue {
-    color: #78a9ff;
-}
-
-.t-magenta {
-    color: #be95ff;
-}
-
-.t-cyan {
-    color: #33b1ff;
-}
-
-.t-bold {
-    font-weight: 700;
-}
-
-.t-dim {
-    opacity: 0.75;
-}
-
-.t-underline {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
 }
 
 /* Command rows: a copy button at the end, the command in mono, and a label where there is one. */
 .commands {
     margin: 1rem 0;
     border-top: 1px solid var(--gray-200);
-}
-
-/* Command rows that follow each other read as one table, like the install rows. */
-.commands:has(+ .commands) {
-    margin-bottom: 0;
-}
-
-.commands + .commands {
-    margin-top: 0;
-    border-top: 0;
 }
 
 .command {
@@ -131,7 +84,7 @@
     border: 0;
     background: none;
     font-family: var(--font-mono);
-    font-size: 0.92rem;
+    font-size: 0.85rem;
 }
 
 .command .icon-button {
@@ -177,14 +130,5 @@
 
     .intro__run {
         grid-template-columns: minmax(0, 1fr);
-    }
-
-    .intro__config {
-        position: static;
-    }
-
-    /* The output keeps its lines and scrolls sideways; the fading edge says that it goes on. */
-    .intro__output .code__body {
-        mask-image: linear-gradient(to right, #000 75%, transparent);
     }
 }
