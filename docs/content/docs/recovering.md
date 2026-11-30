@@ -92,4 +92,4 @@ previous release, then run `finalize` again.
 
 ## A post-commit hook fails: the commit stays
 
-Post-commit hooks run after the commit and tag steps. A failure there aborts the run, but the commit stays, and so does the tag when tagging is on. With tagging on, `finalize` cannot run the hooks again, because the version is already tagged. Run the failed step by hand.
+Post-commit hooks run after the commit and tag steps. A failure there aborts the run. The commit, and any tag already made, stay. Run the failed step by hand.

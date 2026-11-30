@@ -24,8 +24,7 @@ The two `name=value` lines are plain text, not shell code. Read a value from the
 
 ```bash
 set -o pipefail
-new_version=$(bumpversion show-bump minor | sed -n 's/^new_version=//p')
-echo "releasing $new_version"
+new_version=$(bumpversion show-bump minor | sed -n 's/^new_version=//p') && echo "releasing $new_version"
 ```
 
 It answers "what would this bump produce" without the report. It is the quickest way to check a

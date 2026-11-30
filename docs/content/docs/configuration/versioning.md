@@ -34,8 +34,7 @@ new_version=2.0.0
 
 ## Optional components and pre-release ladders
 
-A component is optional when it has an `optional_value`. When it holds that value, a `serialize`
-pattern that mentions it is skipped. That is how a pre-release ladder
+A component is optional when it has an `optional_value`. The pre-release example below shows how a pattern that names an optional component stops applying once that component reaches its optional value. That is how a pre-release ladder
 collapses back into a plain release.
 
 This config walks a version through `alpha`, `beta`, `rc` and `final`:

@@ -129,7 +129,7 @@ Hooks inherit the environment of bumpversion, plus these `BVHOOK_*` variables:
 | `BVHOOK_COMMIT_SHA` | The commit `HEAD` pointed to before the bump, not the release commit. Empty without a tag. |
 | `BVHOOK_DISTANCE_TO_LATEST_TAG` | The number of commits since the most recent tag. |
 | `BVHOOK_IS_DIRTY` | `true` or `false`. |
-| `BVHOOK_CURRENT_VERSION` | The version of the most recent tag reachable from `HEAD`, read before the bump. Empty without a tag. |
+| `BVHOOK_CURRENT_VERSION` | The version of the tag that `git describe` selects from `HEAD` for the release tag pattern, read before the bump. Empty without one. |
 | `BVHOOK_CURRENT_TAG` | The most recent tag. |
 | `BVHOOK_BRANCH_NAME` | The current branch. |
 | `BVHOOK_SHORT_BRANCH_NAME` | The branch name, shortened. |
