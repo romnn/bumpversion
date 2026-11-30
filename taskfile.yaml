@@ -103,12 +103,13 @@ tasks:
       - cargo +nightly watchdoc --all-features {{.CLI_ARGS}}
 
   # Hugo leaves code blocks plain; illumine highlights them in the built pages.
-  # A deployment sets the site's address with `task docs:build BASE_URL=...`.
+  # Both steps work on the same directory, so the task takes no Hugo arguments that could move
+  # Hugo's output; a deployment sets the site's address with `task docs:build BASE_URL=…`.
   docs:build:
     desc: "build the static documentation site into docs/public"
     dir: docs
     cmds:
-      - hugo --minify --gc {{.CLI_ARGS}} --destination public{{with .BASE_URL}} --baseURL {{shellQuote .}}{{end}}
+      - hugo --minify --gc --destination public{{with .BASE_URL}} --baseURL {{shellQuote .}}{{end}}
       - illumine build public
 
   # Hugo serves on 1313 and illumine highlights its pages on the way through at 1314, so links
