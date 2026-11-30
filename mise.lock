@@ -65,36 +65,6 @@ checksum = "sha256:0a7316540862c13d954f648917ceacca593747baed6eec180fafa590be271
 url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.2/cargo-audit-x86_64-pc-windows-msvc-v0.22.2.zip"
 url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/439294720"
 
-[[tools."asdf:NeoHsu/asdf-hugo"]]
-version = "extended-0.163.3"
-backend = "asdf:NeoHsu/asdf-hugo"
-specifiers = ["extended-0.163.3"]
-
-[[tools."github:buildkite/terminal-to-html"]]
-version = "3.17.1"
-backend = "github:buildkite/terminal-to-html"
-specifiers = ["latest"]
-
-[tools."github:buildkite/terminal-to-html"."platforms.linux-x64"]
-checksum = "sha256:506bf48a06017c6d74903da75f9fd3aea18cc9451cb3ad39103e4c8997c3716f"
-url = "https://github.com/buildkite/terminal-to-html/releases/download/v3.17.1/terminal-to-html-3.17.1-linux-amd64.gz"
-url_api = "https://api.github.com/repos/buildkite/terminal-to-html/releases/assets/469851432"
-provenance = "github-attestations"
-provenance_verified = true
-
-[tools."github:buildkite/terminal-to-html"."platforms.macos-arm64"]
-checksum = "sha256:264b131fe7ae4601fc8b65e80bdc3d71e5c2cc32853f3a270c9cbaf47b2d45df"
-url = "https://github.com/buildkite/terminal-to-html/releases/download/v3.17.1/terminal-to-html-3.17.1-darwin-arm64.gz"
-url_api = "https://api.github.com/repos/buildkite/terminal-to-html/releases/assets/469851452"
-provenance = "github-attestations"
-provenance_verified = true
-
-[tools."github:buildkite/terminal-to-html"."platforms.windows-x64"]
-checksum = "sha256:5286bcf3d17312af5b354da16731f4bbc9b777a0a15168d6b49562a8b6f6df17"
-url = "https://github.com/buildkite/terminal-to-html/releases/download/v3.17.1/terminal-to-html-3.17.1-windows-amd64.zip"
-url_api = "https://api.github.com/repos/buildkite/terminal-to-html/releases/assets/469851361"
-provenance = "github-attestations"
-
 [[tools."github:est31/cargo-udeps"]]
 version = "0.1.61"
 backend = "github:est31/cargo-udeps"
@@ -201,6 +171,29 @@ checksum = "sha256:52fbcc9b5e3abb628b5f2e898597c625b44552467985953035c1b34689745
 url = "https://github.com/romnn/cooldown/releases/download/v0.0.23/cooldown_0.0.23_windows_amd64.zip"
 url_api = "https://api.github.com/repos/romnn/cooldown/releases/assets/608086538"
 
+[[tools."github:romnn/illumine"]]
+version = "0.1.1"
+backend = "github:romnn/illumine"
+specifiers = ["latest"]
+
+[tools."github:romnn/illumine"."platforms.linux-x64"]
+checksum = "sha256:1efd505610a8c1360f418894c609b087a9564e8a5b8395b72671dde504161ee8"
+checksum_source = "mise-versions"
+url = "https://github.com/romnn/illumine/releases/download/v0.1.1/illumine_0.1.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/809600680"
+
+[tools."github:romnn/illumine"."platforms.macos-arm64"]
+checksum = "sha256:42cc37abb6f79620d899ae0648525fc1c4d4f0462e39f32a9f8a16eda362eeb7"
+checksum_source = "mise-versions"
+url = "https://github.com/romnn/illumine/releases/download/v0.1.1/illumine_0.1.1_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/809600773"
+
+[tools."github:romnn/illumine"."platforms.windows-x64"]
+checksum = "sha256:035303e08a1aa71e99154f8feb38f2a3b4c0c9843d845eeca9bdf19b85dea895"
+checksum_source = "mise-versions"
+url = "https://github.com/romnn/illumine/releases/download/v0.1.1/illumine_0.1.1_windows_amd64.zip"
+url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/809600676"
+
 [[tools."github:rust-cross/cargo-zigbuild"]]
 version = "0.23.4"
 backend = "github:rust-cross/cargo-zigbuild"
@@ -237,6 +230,29 @@ url = "https://dl.google.com/go/go1.27.1.darwin-arm64.tar.gz"
 [tools.go."platforms.windows-x64"]
 checksum = "sha256:a3911b5e0e1b1053f25ed0675f4c1c6aad1e2bfcf253df2b9be4caabd2edd95d"
 url = "https://dl.google.com/go/go1.27.1.windows-amd64.zip"
+
+[[tools.hugo]]
+version = "0.170.1"
+backend = "aqua:gohugoio/hugo"
+specifiers = ["latest"]
+
+[tools.hugo."platforms.linux-x64"]
+checksum = "sha256:841a5462853aefc9942e4de1e8a5d75584b6a5181941e6ad3f1d745190e03cd8"
+checksum_source = "mise-versions"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.170.1/hugo_0.170.1_linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/759871396"
+
+[tools.hugo."platforms.macos-arm64"]
+checksum = "sha256:f7672f5e47f13c488ecd9ae96450ed9d2044629d60fe23570312e896c1918d73"
+checksum_source = "mise-versions"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.170.1/hugo_0.170.1_darwin-universal.pkg"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/759871553"
+
+[tools.hugo."platforms.windows-x64"]
+checksum = "sha256:e4a8bec642b5d18f451452fafb318bbb6b7f09e5208f3dca76a204c888c9e072"
+checksum_source = "mise-versions"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.170.1/hugo_0.170.1_windows-amd64.zip"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/759871573"
 
 [[tools.task]]
 version = "3.54.0"

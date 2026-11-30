@@ -5,8 +5,13 @@ on:
     branches: [main]
     paths:
       - "docs/**"
-      - "crates/**"
-      - "scripts/terminals.sh"
+      - "mise.toml"
+      - "mise.lock"
+      - "taskfile.yaml"
+      - ".github/workflows/pages.yaml"
+  pull_request:
+    paths:
+      - "docs/**"
       - "mise.toml"
       - "mise.lock"
       - "taskfile.yaml"
@@ -18,6 +23,7 @@ permissions:
   pages: write
   id-token: write
 
+# Allow only one concurrent deployment; don't cancel an in-progress production deploy.
 concurrency:
   group: "pages"
   cancel-in-progress: false
@@ -34,40 +40,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      # The full history gives each page its "Last updated" date.
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
         with:
           auto_update: true
           install: false
           cache: true
           env: false
-      - run: >-
-          mise install go "asdf:NeoHsu/asdf-hugo" task
-          "github:buildkite/terminal-to-html"
-      # `task docs:build` regenerates the terminal snippets from the real binary
-      # before Hugo runs, so a published page can never show output the current
-      # code and the committed docs/examples/ no longer produce.
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-      # scripts/terminals.sh runs bumpversion against throwaway git repos, and its
-      # commit step needs an author even under --dry-run.
-      - name: Configure git author
-        run: |
-          git config --global user.email "docs@example.com"
-          git config --global user.name "docs"
+      - run: mise install task go hugo "github:romnn/illumine"
       - name: Configure Pages
         id: pages
         uses: actions/configure-pages@v6
+      # The same `task docs:build` that runs locally.
       - name: Build docs
-        run: task docs:build -- --baseURL "${{ steps.pages.outputs.base_url }}/"
+        run: task docs:build BASE_URL="${{ steps.pages.outputs.base_url }}/"
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
           path: docs/public
 
+  # Only main deploys; pull requests build the site to catch a broken build before merge.
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
