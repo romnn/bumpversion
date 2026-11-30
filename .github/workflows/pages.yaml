@@ -19,9 +19,10 @@ on:
   workflow_dispatch: {}
 
 # Production runs share one group, so they queue in arrival order, and a run in progress is never
-# cancelled. Each pull request run has a group of its own, so it never delays or replaces them.
+# cancelled. A rerun and each pull request run get a group of their own, so they never replace a
+# production run that is waiting.
 concurrency:
-  group: pages-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+  group: ${{ github.ref == 'refs/heads/main' && github.run_attempt == '1' && 'pages' || format('pages-{0}-{1}', github.run_id, github.run_attempt) }}
   cancel-in-progress: false
 
 permissions:
