@@ -63,7 +63,7 @@ optional_value = "final"
 filename = "VERSION"
 ```
 
-`serialize` patterns are tried in order, and the first one whose components are all present wins.
+bumpversion picks the `serialize` pattern whose components the version has. The order of the list does not decide it.
 So the pattern with the most components goes first. With the pre-release components present,
 `1.2.0-alpha.1` uses the first pattern. Once `pre_label` reaches `final`, its `optional_value`, the
 first pattern no longer applies, and the version serializes as `1.2.0`.
@@ -135,8 +135,7 @@ optional_value = "final"
 first_value = "final"
 ```
 
-With that setting, the same patch bump gives `1.2.1`, and you step back onto the ladder on purpose by
-bumping `pre_label`:
+With that setting, the same patch bump gives `1.2.1`:
 
 ```text
 $ bumpversion show-bump patch
@@ -146,12 +145,7 @@ new_version=1.2.1
 
 ## Dates in a version
 
-`calver_format` is accepted, but CalVer formatting is not implemented. For a date-stamped version, put
-a date placeholder in a `serialize` pattern. It is filled in with the day the command runs:
-
-```toml
-serialize = ["{major}.{minor}.{patch}.{now:%Y%m%d}"]
-```
+`calver_format` is accepted, but CalVer formatting is not implemented. A date placeholder such as `{now:%Y%m%d}` is filled in with the day the command runs, so a release made on a later day cannot find the version an earlier day wrote.
 
 ## Overriding the version directly
 

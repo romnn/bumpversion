@@ -39,27 +39,6 @@ In a Git repository with that config, preview the bump and then make it:
 {{< command "bumpversion --dry-run --verbose patch" "Preview" >}}
 {{< command "bumpversion patch" "Bump" >}}
 
-Then look at what it made:
-
-```text
-$ git show --format=%s -- Cargo.toml
-Bump version: 1.4.2 → 1.4.3
-
-diff --git a/Cargo.toml b/Cargo.toml
-index fa0cca8..4d393be 100644
---- a/Cargo.toml
-+++ b/Cargo.toml
-@@ -1,4 +1,4 @@
- [package]
- name = "widget"
--version = "1.4.2"
-+version = "1.4.3"
- edition = "2024"
-
-$ git tag --points-at HEAD
-v1.4.3
-```
-
 The [getting started guide]({{< ref "/docs/getting-started.md" >}}) walks through the first
 release, and the [configuration]({{< ref "/docs/configuration/_index.md" >}}) section covers the
 other keys.

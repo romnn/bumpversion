@@ -11,7 +11,7 @@ the repository rather than on one person's machine.
 
 ## Manual release workflow
 
-A `workflow_dispatch` job takes the component to bump, does the bump, and pushes the commit and tag:
+A `workflow_dispatch` job takes the component to bump, does the bump, and pushes the commit and tag. Its config must set `commit = true` and `tag = true`, because both default to `false`:
 
 ```yaml
 name: release
@@ -62,11 +62,10 @@ To pin bumpversion with the rest of the toolchain, add it to `mise.toml`:
 
 ```toml
 [tools]
-"github:romnn/bumpversion" = { version = "latest", matching = "bumpversion" }
+"github:romnn/bumpversion" = { version = "latest", asset_pattern = "bumpversion_*_linux_amd64.tar.gz" }
 ```
 
-The `matching` filter is needed because each release ships both the `bumpversion` and the
-`cargo-bumpversion` archives.
+The pattern selects the Linux x86_64 `bumpversion` archive. Each release also ships `cargo-bumpversion` archives, and a plain name match would take them too.
 
 ## Publishing on the tag
 
@@ -96,7 +95,7 @@ A dry run in a pull request checks that the config still matches the repository:
 ```
 
 `--allow-dirty` keeps the check from depending on a clean tree, and `--dry-run` writes nothing either
-way. The job fails when a configured file is missing. A file that no longer contains the version does
+way. The job fails when a configured `filename` is missing. A `glob` that matches nothing passes. A file that no longer contains the version does
 not fail the job, because bumpversion leaves it unchanged. Its block in the log says `no changes`, so
 compare the log with the files you expect to change.
 
@@ -106,7 +105,11 @@ A build that needs the version it is producing can read it from the config, with
 
 ```yaml
 - id: version
-  run: echo "version=$(bumpversion show current_version)" >> "$GITHUB_OUTPUT"
+  run: |
+    set -o pipefail
+    # The last line is the value: a warning about a tag mismatch can print before it.
+    version=$(bumpversion show current_version | tail -n 1)
+    echo "version=$version" >> "$GITHUB_OUTPUT"
 ```
 
 Downstream steps then use `${{ steps.version.outputs.version }}`.

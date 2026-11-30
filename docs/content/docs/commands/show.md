@@ -20,10 +20,10 @@ old_version=1.4.2
 new_version=1.4.3
 ```
 
-The two `name=value` lines are easy to read from a shell:
+The two `name=value` lines are plain text, not shell code. Read a value from them with `sed`:
 
 ```bash
-eval "$(bumpversion show-bump minor)"
+new_version=$(bumpversion show-bump minor | sed -n 's/^new_version=//p')
 echo "releasing $new_version"
 ```
 

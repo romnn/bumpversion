@@ -29,7 +29,7 @@ Check that the binary runs:
 
 bumpversion runs `git` for every command, so run it inside a repository. Outside one, even `show`
 fails with a git error. A bump also refuses to run while a tracked file has uncommitted changes, so
-commit your work first. Untracked files do not count. [Commits and tags]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}})
+commit your work first. Untracked files do not block the check, but the config file has to be committed before the first bump (step 3). [Commits and tags]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}})
 covers the check.
 
 ## 3. Write `.bumpversion.toml`
@@ -58,8 +58,7 @@ Each part of it does one job:
 - `commit = true` commits the changed files, and `tag = true` tags the commit. Both default to
   `false`, so a bump without them only edits files.
 
-The config file is always updated and committed too, so it is never listed. These are the two files
-that already hold the version:
+The config file is updated and committed with the release too, so it is never listed. These are the two files that already hold the version:
 
 ```toml {title="Cargo.toml"}
 [package]
@@ -72,6 +71,14 @@ edition = "2024"
 # widget 1.4.2
 
 Install with `cargo add widget@1.4.2`.
+```
+
+The config has to be committed before the first bump. bumpversion stages it with the release, and a file that git does not track makes that step fail. Commit it with your other files, and tag the current version, so that the repository has a release to bump from:
+
+```bash
+git add .bumpversion.toml
+git commit -m "Add the bumpversion config"
+git tag v1.4.2
 ```
 
 ## 4. See the next version

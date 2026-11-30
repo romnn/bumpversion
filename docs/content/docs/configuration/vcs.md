@@ -37,7 +37,7 @@ read-only commands, [`show` and `show-bump`]({{< ref "/docs/commands/show.md" >}
 
 The commit holds every file the run rewrote, the config file, and the files listed in
 [`additional_files`]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}}). The
-[verbose report]({{< ref "/docs/commands/bump.md" >}}) lists them before the commit message.
+[verbose report]({{< ref "/docs/commands/bump.md" >}}) lists them before the commit message. Anything else already staged goes into the commit too, so keep the index empty before a bump.
 
 ## Messages and tag names
 

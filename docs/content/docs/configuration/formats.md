@@ -16,8 +16,7 @@ bumpversion reads its configuration from the directory it runs in, or from the d
 | 3 | `pyproject.toml` | `[tool.bumpversion]` |
 | 4 | `setup.cfg` | `[bumpversion]` |
 
-The first file with a usable section wins, and only that file is read. Settings are never merged
-across files. A `pyproject.toml` with no `[tool.bumpversion]` table, or with an empty one, is skipped,
+The first file with a usable section wins, and only that file is read. Settings are never merged across files. A file that does not parse stops the search with its error, even when a file after it is valid. A `pyproject.toml` with no `[tool.bumpversion]` table, or with an empty one, is skipped,
 and the search goes on. If no file has a usable section, the run fails with
 `no bumpversion configuration found in <dir>`.
 
@@ -33,8 +32,7 @@ and the search goes on. If no file has a usable section, the run fails with
 
 ## Using another file name
 
-`--config-file <path>` reads one file instead of searching. The path is relative to the current
-directory, not to `--dir`. The format follows the file name:
+`--config-file <path>` reads one file instead of searching. Give an absolute path: a relative one is not rewritten yet, and a debug build panics on it. The format follows the file name:
 
 - a `.cfg` or `.ini` name is read as INI;
 - `pyproject.toml` and `setup.cfg` are read in their own layouts;

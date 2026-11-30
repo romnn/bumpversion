@@ -10,9 +10,9 @@ A bump runs in stages, and where it fails decides what is left behind. Two cases
 setup hook that fails, which leaves nothing, and a pre-commit hook that fails, which leaves the
 rewritten files in the working tree.
 
-## A setup hook fails: nothing is written
+## A setup hook fails: no version change is written
 
-Setup hooks run before any file changes, so a failing one leaves the tree as it was. The error names
+Setup hooks run before any file changes, so a failing one leaves no version change behind. A hook that writes files itself leaves those files. The error names
 the command and shows its output:
 
 ```text
@@ -48,7 +48,7 @@ $ git status --short
  M README.md
 ```
 
-To finish the release once the hook is fixed, run `finalize`:
+To finish the release once the hook is fixed, run `finalize`. It needs the previous release tagged, as the refusal below explains:
 
 ```bash
 bumpversion finalize --allow-dirty
@@ -67,8 +67,7 @@ of the last tag, bumpversion warns about the mismatch, and the warning is expect
  WARN bumpversion::common: version 1.4.3 from config does not match last tagged version (1.4.2)
 ```
 
-To abandon the bump instead, restore the files that the report lists with `git restore <file>`. Name
-the files one by one, so that no other work is discarded.
+To abandon the bump instead, put back each file the report lists. A file that is not staged, as after a pre-commit hook failure, comes back with `git restore <file>`. A file that is staged, as after a failure at the commit step, needs `git restore --source=HEAD --staged --worktree <file>`, which also unstages it. Name the files one by one: a file that holds other unsaved edits loses them too.
 
 ## Finalize refuses to run
 
@@ -93,6 +92,6 @@ previous release, then run `finalize` again.
 
 ## A post-commit hook fails: the release exists
 
-Post-commit hooks run after the commit and the tag exist. A failure there aborts the run, but the
+Post-commit hooks run after the commit and tag steps. A failure there aborts the run, but the
 commit and the tag stay. `finalize` cannot run the hooks again, because the version is already
 tagged. Run the failed step by hand.

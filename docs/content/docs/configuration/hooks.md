@@ -114,7 +114,7 @@ A file that a pre-commit hook writes, and that no `[[files]]` entry produced, mu
 [`additional_files`]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}}). Otherwise it
 is not staged.
 
-**`post_commit_hooks`** run once the release exists, for work such as publishing, notifying, or
+**`post_commit_hooks`** run after the commit and tag steps, even when both are off, for work such as publishing, notifying, or
 starting a build. A failure aborts the run, but it cannot undo the commit and the tag. See
 [Recovering from a failed bump]({{< ref "/docs/recovering.md" >}}).
 
@@ -126,10 +126,10 @@ Hooks inherit the environment of bumpversion, plus these `BVHOOK_*` variables:
 | --- | --- |
 | `BVHOOK_NOW` | The local time, in RFC 3339. |
 | `BVHOOK_UTCNOW` | The UTC time, in RFC 3339. |
-| `BVHOOK_COMMIT_SHA` | The current commit. |
+| `BVHOOK_COMMIT_SHA` | The commit `HEAD` pointed to before the bump, not the release commit. Empty without a tag. |
 | `BVHOOK_DISTANCE_TO_LATEST_TAG` | The number of commits since the most recent tag. |
 | `BVHOOK_IS_DIRTY` | `true` or `false`. |
-| `BVHOOK_CURRENT_VERSION` | The version before the bump. |
+| `BVHOOK_CURRENT_VERSION` | The version of the most recent tag, read before the bump. Empty without a tag. |
 | `BVHOOK_CURRENT_TAG` | The most recent tag. |
 | `BVHOOK_BRANCH_NAME` | The current branch. |
 | `BVHOOK_SHORT_BRANCH_NAME` | The branch name, shortened. |

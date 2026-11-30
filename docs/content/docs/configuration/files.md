@@ -64,8 +64,7 @@ glob = "packages/*/package.json"
 glob_exclude = ["packages/internal/package.json"]
 ```
 
-Wildcards match regardless of case, and `*` also matches across `/`, so a broad pattern can take in
-files deeper in the tree than you meant. Use `glob_exclude` for those. A name with no wildcard has to
+Wildcards match regardless of case. A `*` matches within one directory level, so `packages/*/package.json` does not reach `packages/x/y/package.json`, while `**` matches at any depth. A broad pattern can still take in files you did not mean, so use `glob_exclude` for those. A glob resolves from the directory bumpversion runs in, and `--dir` does not change that. A glob that matches nothing is not an error: a literal `filename` is what fails when its file is missing. A name with no wildcard has to
 be spelled as the file is spelled on a file system that distinguishes case.
 
 The same file can be named by more than one entry. Each entry's changes are applied in config order.
@@ -82,9 +81,7 @@ Caused by:
 ```
 
 A configured file that no longer contains the current version is left as it is. Its block in the
-[verbose report]({{< ref "/docs/commands/bump.md" >}}) says `no changes`, and the run goes on. The
-commit then holds only the files that changed, so check the report when a release touches fewer files
-than you expected.
+[verbose report]({{< ref "/docs/commands/bump.md" >}}) says `no changes`, and the run goes on. The commit then holds the files that changed and anything else already staged, so check the report when a release touches fewer files than you expected.
 
 The `ignore_missing_files` and `ignore_missing_version` keys, and their command-line flags, do not
 change either result yet.
@@ -104,7 +101,7 @@ additional_files = ["Cargo.lock", "CHANGELOG.md"]
 - A matched directory is staged with everything under it, so a stray untracked file in it is
   committed too. List a narrower path or a glob to avoid that.
 - Each entry is staged with `git add`, so modified, deleted, new and renamed files under it are all
-  committed. Files outside the listed paths are never staged, and ignored files are skipped.
+  committed. bumpversion stages nothing outside the listed paths, and ignored files are skipped. A file that is already staged goes into the commit too.
 - Changes to the files from `[[files]]` entries and to the config file are staged only for files git
   already tracks.
 

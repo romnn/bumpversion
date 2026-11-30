@@ -47,7 +47,7 @@ bumpversion --dry-run --verbose patch
 # Do it: rewrite the files, commit, tag
 bumpversion patch
 
-# Resume commit and tag after fixing a failed pre-commit hook or git command
+# Resume commit and tag after fixing a failed pre-commit hook
 bumpversion finalize --allow-dirty
 ```
 

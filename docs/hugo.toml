@@ -2,10 +2,10 @@ baseURL = 'https://romnn.github.io/bumpversion/'
 title = 'bumpversion'
 locale = 'en-us'
 
-disablePathToLower = true
+
 # Pages show the date their file last changed; the pages workflow checks out the full history for it.
 enableGitInfo = true
-enableRobotsTXT = true
+
 
 # The recto theme is pulled in as a Hugo module (needs Go at build time), pinned in go.mod and go.sum.
 [module]
@@ -19,11 +19,7 @@ home = ['html', 'rss', 'markdown', 'llms', 'searchindex']
 section = ['html', 'rss', 'markdown']
 page = ['html', 'markdown']
 
-[markup]
-[markup.tableOfContents]
-  startLevel = 2
-  endLevel = 3
-  ordered = false
+
 
 [params]
   description = 'This is an improved version of the popular bump-my-version written in Rust.'

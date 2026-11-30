@@ -108,7 +108,7 @@ tasks:
     desc: "build the static documentation site into docs/public"
     dir: docs
     cmds:
-      - hugo --minify --gc --destination public{{with .BASE_URL}} --baseURL {{shellQuote .}}{{end}}
+      - hugo --minify --gc --destination public{{with .BASE_URL}} --baseURL {{shellQuote .}}{{end}} {{.CLI_ARGS}}
       - illumine build public
 
   # Hugo serves on 1313 and illumine highlights its pages on the way through at 1314, so links

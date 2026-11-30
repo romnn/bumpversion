@@ -30,14 +30,14 @@ diff, the commit message and the tag, and no side effects.
 bumpversion patch                       # shorthand for the standard components
 bumpversion bump patch                  # explicit; works for any component
 bumpversion bump pre_label              # a component you defined in `parse`
-bumpversion --new-version 2.0.0-rc.1    # set the version directly
+bumpversion --new-version 2.0.0    # set the version directly
 ```
 
 `major`, `minor` and `patch` are commands of their own because most projects use them. Any other
 component, which is a named capture group in your
 [`parse` pattern]({{< ref "/docs/configuration/versioning.md" >}}), goes through `bump <component>`.
 
-`--new-version` skips the arithmetic and writes the string you give it. Use it for a release that
+`--new-version` skips the arithmetic and writes the version you give it, through the version scheme. With the default scheme a pre-release label is dropped, so `2.0.0-rc.1` writes `2.0.0`. Use it for a release that
 does not come from incrementing a component.
 
 ## Preview first
