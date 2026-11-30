@@ -1,6 +1,6 @@
-/* The landing page: the title and lead, and the install commands as rows. */
+/* The landing page: the title and lead, the install commands as rows, and a preview of a bump. */
 .intro__header {
-    margin-bottom: 2.5rem;
+    margin-bottom: 2.25rem;
 }
 
 .intro__title {
@@ -12,9 +12,79 @@
 }
 
 .intro__lead {
-    margin: 0;
+    margin: 0 0 1.5rem;
     font-size: 1.2rem;
     line-height: 1.55;
+}
+
+/* A release beside the config that drives it: the config on the left, the terminal on the right,
+   and on a phone one above the other. */
+.intro__run {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+    margin: 0 0 3rem;
+}
+
+/* The config stays in view beside the output while the reader scrolls through it. */
+.intro__config {
+    position: sticky;
+    top: 1rem;
+}
+
+.intro__run .code {
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+/* The terminal is dark in both themes, so the output stands apart from the config beside it. */
+.intro__output {
+    color-scheme: dark;
+}
+
+/* The command is what the reader types, so it reads at full strength. */
+.intro__output .code__title {
+    color: var(--code-text);
+}
+
+/* The terminal's colors, from the theme's dark Carbonfox code colors. */
+.t-red {
+    color: #ff7eb6;
+}
+
+.t-green {
+    color: #25be6a;
+}
+
+.t-yellow {
+    color: #f1c21b;
+}
+
+.t-blue {
+    color: #78a9ff;
+}
+
+.t-magenta {
+    color: #be95ff;
+}
+
+.t-cyan {
+    color: #33b1ff;
+}
+
+.t-bold {
+    font-weight: 700;
+}
+
+.t-dim {
+    opacity: 0.75;
+}
+
+.t-underline {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
 }
 
 /* Command rows: a copy button at the end, the command in mono, and a label where there is one. */
@@ -51,6 +121,8 @@
     font-size: 0.9rem;
 }
 
+/* A row is plain text, so the theme's inline-code box (padding, side borders and background)
+   is taken off inside the page text. */
 .command code {
     min-width: 0;
     overflow-x: auto;
@@ -71,14 +143,18 @@
         font-size: 2.2rem;
     }
 
-    /* On a phone a labeled row has two lines: the label with its copy button, then the command
-       across the full width, so the command neither wraps nor shrinks. */
+    .intro__lead {
+        font-size: 1.05rem;
+    }
+
+    /* On a phone a labeled row has two lines: the label, then the command beside its copy button,
+       set small enough to fit. */
     .commands--labeled .command {
         grid-template-columns: minmax(0, 1fr) auto;
         grid-template-areas:
-            "via copy"
-            "code code";
-        row-gap: 0.25rem;
+            "via via"
+            "code copy";
+        gap: 0.25rem 0.5rem;
         padding: 0.6rem 0;
     }
 
@@ -86,12 +162,29 @@
         grid-area: via;
     }
 
+    .command code {
+        font-size: 0.8125rem;
+    }
+
     .commands--labeled .command code {
         grid-area: code;
-        font-size: 0.8125rem;
+        font-size: 0.74rem;
     }
 
     .commands--labeled .icon-button {
         grid-area: copy;
+    }
+
+    .intro__run {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .intro__config {
+        position: static;
+    }
+
+    /* The output keeps its lines and scrolls sideways; the fading edge says that it goes on. */
+    .intro__output .code__body {
+        mask-image: linear-gradient(to right, #000 75%, transparent);
     }
 }
