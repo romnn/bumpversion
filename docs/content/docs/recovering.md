@@ -90,6 +90,6 @@ finalize takes the previous version from the latest tag, and the repository has 
 The repository has no tag for the previous release. Create that tag on the commit that holds the
 previous release, then run `finalize` again.
 
-## A post-commit hook fails: the commit stays
+## A post-commit hook fails: nothing is rolled back
 
-Post-commit hooks run after the commit and tag steps. A failure there aborts the run. The commit, and any tag already made, stay. Run the failed step by hand.
+Post-commit hooks run after the commit and tag steps. A failure there aborts the run, and nothing is rolled back: a commit or tag this run made stays. Run the failed step by hand.
