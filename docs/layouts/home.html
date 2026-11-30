@@ -1,0 +1,28 @@
+{{- /* bumpversion's landing page: what it is, how to install it, and the config it runs from,
+       in place of the theme's default hero. The text and config come from content/_index.md. */ -}}
+{{- define "main" }}
+<div class="landing intro">
+    {{- with .Params.intro }}
+    <header class="intro__header">
+        <div class="intro__text">
+            <h1 class="intro__title">{{ $.Title }}</h1>
+            <p class="intro__lead">{{ $.RenderString .lead }}</p>
+            <p class="intro__links">
+                {{- with site.GetPage "/docs" }}<a href="{{ .RelPermalink }}">Guides</a>{{ end }}
+                <a href="https://github.com/romnn/bumpversion">Source on GitHub</a>
+            </p>
+        </div>
+        <div class="commands commands--labeled intro__install">
+            {{- range .install }}
+            <div class="command">
+                <span class="command__via">{{ .via }}</span>
+                <code>{{ .command }}</code>
+                <button type="button" class="icon-button" data-copy="{{ .command }}" aria-label="Copy the {{ .via }} command">{{ partial "recto/icon.html" "copy" }}{{ partial "recto/icon.html" "check" }}</button>
+            </div>
+            {{- end }}
+        </div>
+    </header>
+    {{- end }}
+    <div class="prose">{{ .Content }}</div>
+</div>
+{{- end }}

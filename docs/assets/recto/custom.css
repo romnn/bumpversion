@@ -1,0 +1,104 @@
+/* The landing page: the title and lead, the install commands as rows, and text links. */
+.intro__header {
+    margin-bottom: 2.5rem;
+}
+
+.intro__title {
+    margin: 0 0 0.6rem;
+    font-size: 3.4rem;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+}
+
+.intro__lead {
+    margin: 0;
+    font-size: 1.2rem;
+    line-height: 1.55;
+}
+
+.intro__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.5rem;
+    margin: 1.1rem 0 0;
+}
+
+/* Command rows: a copy button at the end, the command in mono, and a label where there is one. */
+.commands {
+    margin: 1rem 0;
+    border-top: 1px solid var(--gray-200);
+}
+
+/* Command rows that follow each other read as one table, like the install rows. */
+.commands:has(+ .commands) {
+    margin-bottom: 0;
+}
+
+.commands + .commands {
+    margin-top: 0;
+    border-top: 0;
+}
+
+.command {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.6rem;
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.commands--labeled .command {
+    grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+}
+
+.command__via {
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.command code {
+    min-width: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: var(--font-mono);
+    font-size: 0.92rem;
+}
+
+.command .icon-button {
+    justify-self: end;
+}
+
+@media (max-width: 40rem) {
+    .intro__title {
+        font-size: 2.2rem;
+    }
+
+    /* On a phone a labeled row has two lines: the label with its copy button, then the command
+       across the full width, so the command neither wraps nor shrinks. */
+    .commands--labeled .command {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "via copy"
+            "code code";
+        row-gap: 0.25rem;
+        padding: 0.6rem 0;
+    }
+
+    .command__via {
+        grid-area: via;
+    }
+
+    .commands--labeled .command code {
+        grid-area: code;
+        font-size: 0.8125rem;
+    }
+
+    .commands--labeled .icon-button {
+        grid-area: copy;
+    }
+}
