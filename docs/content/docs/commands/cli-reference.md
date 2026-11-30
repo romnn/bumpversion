@@ -39,7 +39,7 @@ variable, and `--log`, which reads `BUMPVERSION_LOG_LEVEL`.
 | --- | --- | --- |
 | `--search <template>` | `BUMPVERSION_SEARCH` | The string to search for. |
 | `--replace <template>` | `BUMPVERSION_REPLACE` | The string to replace it with. |
-| `--regex`, `--no-regex` | `BUMPVERSION_REGEX`, `BUMPVERSION_NO_REGEX` | Treat `--search` as a regex, or do not. Without `--search`, they have no effect. |
+| `--regex`, `--no-regex` | `BUMPVERSION_REGEX`, `BUMPVERSION_NO_REGEX` | Treat `--search` as a regex, or do not. Without a search from `--search` or `BUMPVERSION_SEARCH`, they have no effect. |
 | `--no-configured-files` | `BUMPVERSION_NO_CONFIGURED_FILES` | Skip the files named in the config. Only the config file is rewritten. |
 | `--ignore-missing-files`, `--no-ignore-missing-files` | `BUMPVERSION_IGNORE_MISSING_FILES`, `BUMPVERSION_NO_IGNORE_MISSING_FILES` | Have no effect yet. See [Files to rewrite]({{< ref "/docs/configuration/files.md#missing-files-and-missing-versions" >}}). |
 | `--ignore-missing-version`, `--no-ignore-missing-version` | `BUMPVERSION_IGNORE_MISSING_VERSION`, `BUMPVERSION_NO_IGNORE_MISSING_VERSION` | Have no effect yet. |

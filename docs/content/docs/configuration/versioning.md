@@ -35,7 +35,7 @@ new_version=2.0.0
 ## Optional components and pre-release ladders
 
 A component is optional when it has an `optional_value`. When it holds that value, a `serialize`
-pattern that mentions it is skipped, and the next pattern is tried. That is how a pre-release ladder
+pattern that mentions it is skipped. That is how a pre-release ladder
 collapses back into a plain release.
 
 This config walks a version through `alpha`, `beta`, `rc` and `final`:
@@ -48,8 +48,8 @@ current_version = "1.2.0-alpha.1"
 # no doubling, unlike the basic "..." strings.
 parse = '(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(\-(?P<pre_label>[a-z]+)\.(?P<pre_n>\d+))?'
 
-# Tried in order; the first pattern whose optional components are all present
-# wins, so a released version serializes without the pre-release suffix.
+# The labelled pattern writes the version while pre_label is set. Once pre_label
+# is final (its optional_value), the plain pattern writes the release.
 serialize = [
   "{major}.{minor}.{patch}-{pre_label}.{pre_n}",
   "{major}.{minor}.{patch}",
@@ -63,10 +63,7 @@ optional_value = "final"
 filename = "VERSION"
 ```
 
-bumpversion picks the `serialize` pattern whose components the version has. The order of the list does not decide it.
-So the pattern with the most components goes first. With the pre-release components present,
-`1.2.0-alpha.1` uses the first pattern. Once `pre_label` reaches `final`, its `optional_value`, the
-first pattern no longer applies, and the version serializes as `1.2.0`.
+The labelled pattern writes `1.2.0-alpha.1`. Once `pre_label` reaches `final`, its `optional_value`, the labelled pattern no longer applies, and the version serializes as `1.2.0`.
 
 Each bump below moves the ladder in a different way:
 

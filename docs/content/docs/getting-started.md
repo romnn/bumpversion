@@ -78,7 +78,7 @@ The config has to be committed before the first bump. bumpversion stages it with
 ```bash
 git add .bumpversion.toml
 git commit -m "Add the bumpversion config"
-git tag v1.4.2
+git tag v1.4.2    # skip this if v1.4.2 is already tagged
 ```
 
 ## 4. See the next version

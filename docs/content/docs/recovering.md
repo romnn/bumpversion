@@ -7,7 +7,7 @@ weight: 4
 # Recovering from a failed bump
 
 A bump runs in stages, and where it fails decides what is left behind. Two cases come up most: a
-setup hook that fails, which leaves nothing, and a pre-commit hook that fails, which leaves the
+setup hook that fails, which leaves no version change, and a pre-commit hook that fails, which leaves the
 rewritten files in the working tree.
 
 ## A setup hook fails: no version change is written
@@ -90,8 +90,6 @@ finalize takes the previous version from the latest tag, and the repository has 
 The repository has no tag for the previous release. Create that tag on the commit that holds the
 previous release, then run `finalize` again.
 
-## A post-commit hook fails: the release exists
+## A post-commit hook fails: the commit stays
 
-Post-commit hooks run after the commit and tag steps. A failure there aborts the run, but the
-commit and the tag stay. `finalize` cannot run the hooks again, because the version is already
-tagged. Run the failed step by hand.
+Post-commit hooks run after the commit and tag steps. A failure there aborts the run, but the commit stays, and so does the tag when tagging is on. With tagging on, `finalize` cannot run the hooks again, because the version is already tagged. Run the failed step by hand.

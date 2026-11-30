@@ -130,5 +130,4 @@ The differences from TOML:
 
 The TOML and INI layouts are the ones bump-my-version and bump2version use, so an existing config file
 is read in place. Two parts are not implemented yet: reading a version from `Cargo.toml`, and CalVer
-formatting. The [version scheme]({{< ref "/docs/configuration/versioning.md" >}}) page shows the
-date-based alternative.
+formatting.

@@ -105,6 +105,9 @@ A build that needs the version it is producing can read it from the config, with
 
 ```yaml
 - id: version
+  env:
+    # Keeps the info lines out of stdout, so the last line is the value.
+    RUST_LOG: warn
   run: |
     set -o pipefail
     # The last line is the value: a warning about a tag mismatch can print before it.
@@ -115,6 +118,5 @@ A build that needs the version it is producing can read it from the config, with
 Downstream steps then use `${{ steps.version.outputs.version }}`.
 
 > [!WARNING]
-> In a `setup.cfg` or `.bumpversion.cfg` project, the INI reader prints debug lines to stdout, and they
-> end up in this value. Use a TOML config file for a project that reads its version this way. See
+> In a `setup.cfg` or `.bumpversion.cfg` project, the INI reader prints debug lines to stdout before the value. The step keeps only the last line, so they stay out of the output. See
 > [Config file formats]({{< ref "/docs/configuration/formats.md#ini" >}}).
