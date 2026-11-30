@@ -20,13 +20,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-# Allow only one concurrent deployment; don't cancel an in-progress production deploy.
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
 
 env:
   MISE_AUTO_INSTALL: "0"
@@ -39,6 +32,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: read
     steps:
       # The full history gives each page its "Last updated" date.
       - uses: actions/checkout@v7
@@ -58,6 +54,7 @@ jobs:
       - name: Build docs
         run: task docs:build BASE_URL="${{ steps.pages.outputs.base_url }}/"
       - name: Upload artifact
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5
         with:
           path: docs/public
@@ -68,6 +65,13 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    # One deployment at a time, and a production deploy in progress is never cancelled.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
