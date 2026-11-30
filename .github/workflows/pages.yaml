@@ -18,6 +18,12 @@ on:
       - ".github/workflows/pages.yaml"
   workflow_dispatch: {}
 
+# Production runs share one group, so they queue in arrival order, and a run in progress is never
+# cancelled. Each pull request run has a group of its own, so it never delays or replaces them.
+concurrency:
+  group: pages-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -36,10 +42,12 @@ jobs:
       contents: read
       pages: read
     steps:
-      # The full history gives each page its "Last updated" date.
+      # A production build checks out main as it is when the build runs, so a build that waited in
+      # the queue never publishes an older commit than the one deployed before it.
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          ref: ${{ github.ref == 'refs/heads/main' && 'refs/heads/main' || '' }}
+          fetch-depth: 0 # The full history gives each page its "Last updated" date.
       - uses: jdx/mise-action@v5
         with:
           auto_update: true
@@ -59,19 +67,16 @@ jobs:
         with:
           path: docs/public
 
-  # Only main deploys; pull requests build the site to catch a broken build before merge.
+  # Only main deploys; pull requests build the site to catch a broken build before merge. A rerun
+  # of a deploy job would publish the artifact of an earlier build, so only the first attempt deploys.
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
-    # One deployment at a time, and a production deploy in progress is never cancelled.
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
