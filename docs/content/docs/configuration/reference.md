@@ -42,9 +42,12 @@ These live in `[tool.bumpversion]` (TOML) or `[bumpversion]` (INI).
 | `excluded_paths` | list of paths | None |
 | `additional_files` | list of paths or glob patterns | None |
 
-`included_paths` and `excluded_paths` match the absolute paths of the files that the entries produce.
-A relative path matches nothing and has no effect. `additional_files` lists files to stage with the
-release commit without rewriting them; see [Files to rewrite]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}}).
+The keys take different paths:
+
+- **`included_paths` and `excluded_paths`** match the absolute paths of the files that the entries
+  produce. A relative path matches nothing and has no effect.
+- **`additional_files`** lists files to stage with the release commit without rewriting them; see
+  [Files to rewrite]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}}).
 
 ### Version control
 

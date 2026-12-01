@@ -43,11 +43,14 @@ Three templates control the text of the commit and the tag:
 | `tag_name` | `v{new_version}` |
 | `tag_message` | `Bump version: {current_version} → {new_version}` |
 
-`message` and `tag_message` accept the placeholders listed in the
-[key reference]({{< ref "/docs/configuration/reference.md#placeholders" >}}), except the bare component
-names such as `{major}`, which exist only inside `serialize`. `tag_name` accepts only `{new_version}`.
-It is also used to find the latest existing tag, so any other placeholder in it makes every command
-fail, `show` included. A date in a tag name is not possible this way.
+The templates accept different placeholders:
+
+- **`message` and `tag_message`** accept the placeholders listed in the
+  [key reference]({{< ref "/docs/configuration/reference.md#placeholders" >}}), except the bare
+  component names such as `{major}`, which exist only inside `serialize`.
+- **`tag_name`** accepts only `{new_version}`. It is also used to find the latest existing tag, so
+  any other placeholder in it makes every command fail, `show` included. A date in a tag name is not
+  possible this way.
 
 A commit subject in the Conventional Commits style is a one-line change:
 

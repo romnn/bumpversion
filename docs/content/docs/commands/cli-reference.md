@@ -10,8 +10,10 @@ Every flag is accepted before the command and after it, except `-V`, which works
 
 A flag can also be set through an environment variable named `BUMPVERSION_` plus the flag name in
 upper snake case: `--tag-name` reads `BUMPVERSION_TAG_NAME`, and `--no-commit` reads
-`BUMPVERSION_NO_COMMIT`. The exceptions are `-v`, `-q`, `-h` and `-V`, which read none, and `--log`,
-which reads `BUMPVERSION_LOG_LEVEL`.
+`BUMPVERSION_NO_COMMIT`. There are two exceptions:
+
+- **`-v`, `-q`, `-h` and `-V`** read none.
+- **`--log`** reads `BUMPVERSION_LOG_LEVEL`.
 
 ## General
 

@@ -118,9 +118,11 @@ new_version=1.2.0
 `parse`, and the [key reference]({{< ref "/docs/configuration/reference.md#per-component-keys" >}})
 lists every key.
 
-A component with `values` moves to the next entry in the list. Bumping past the last entry fails with
-`the component has already the maximum value among [...] and cannot be bumped`. A numeric component
-is incremented, and a reset sends it to `0`.
+A component moves in one of two ways:
+
+- **A component with `values`** moves to the next entry in the list. Bumping past the last entry
+  fails with `the component has already the maximum value among [...] and cannot be bumped`.
+- **A numeric component** is incremented, and a reset sends it to `0`.
 
 Use `independent = true` for a counter that should survive unrelated bumps, such as a build number
 that only counts up.
@@ -161,9 +163,12 @@ bumpversion --new-version 1.3.0-alpha.1
 
 ## Overriding the version directly
 
-A release that does not follow from a component bump sets the version with `--new-version`, as
-[Bumping]({{< ref "/docs/commands/bump.md#selecting-a-component" >}}) shows. `--current-version` sets the
-version to start from, for a config file that has drifted from the repository.
+Two flags set a version by hand:
+
+- **`--new-version`** sets the new version, for a release that does not follow from a component
+  bump, as [Bumping]({{< ref "/docs/commands/bump.md#selecting-a-component" >}}) shows.
+- **`--current-version`** sets the version to start from, for a config file that has drifted from
+  the repository.
 
 ## Per-file schemes
 

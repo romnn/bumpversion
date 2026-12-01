@@ -26,9 +26,13 @@ in two of them sees only the first.
 
 ## Commands
 
-`bump-my-version bump patch` becomes `bumpversion bump patch`, or the shorthand `bumpversion patch`.
-`show` and `show-bump` work as before. `replace` and `sample-config` do not exist: use `--dry-run` to
-preview, and write the config by hand from [Getting started]({{< ref "/docs/getting-started.md#2-write-bumpversiontoml" >}}).
+The bump-my-version commands carry over like this:
+
+- **`bump-my-version bump patch`** becomes `bumpversion bump patch`, or the shorthand
+  `bumpversion patch`.
+- **`show` and `show-bump`** work as before.
+- **`replace` and `sample-config`** do not exist: use `--dry-run` to preview, and write the config
+  by hand from [Getting started]({{< ref "/docs/getting-started.md#2-write-bumpversiontoml" >}}).
 
 ## What is not supported yet
 

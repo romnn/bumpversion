@@ -16,9 +16,15 @@ with `--dir`. It tries four file names, in this order:
 | 3 | `pyproject.toml` | `[tool.bumpversion]` |
 | 4 | `setup.cfg` | `[bumpversion]` |
 
-The first file with a usable section wins, and only that file is read. Settings are never merged across files. A file that does not parse stops the search with its error, even when a file after it is valid. A `pyproject.toml` with no `[tool.bumpversion]` table, or with an empty one, is skipped,
-and the search goes on. If no file has a usable section, the run fails with
-`no bumpversion configuration found in <dir>`.
+The first file with a usable section wins, and only that file is read. Settings are never merged
+across files. Two kinds of file change the search:
+
+- **A file that does not parse** stops the search with its error, even when a file after it is
+  valid.
+- **A `pyproject.toml` with no `[tool.bumpversion]` table**, or with an empty one, is skipped, and
+  the search goes on.
+
+If no file has a usable section, the run fails with `no bumpversion configuration found in <dir>`.
 
 `Cargo.toml` is not read yet, so a `[package.metadata.bumpversion]` table has no effect.
 
@@ -38,14 +44,21 @@ and the search goes on. If no file has a usable section, the run fails with
 - `pyproject.toml` and `setup.cfg` are read in their own layouts;
 - any other name is read as TOML, with a `[tool.bumpversion]` table.
 
-A path that does not exist fails with `config file <path> does not exist`. A file with no
-`bumpversion` section fails with `no bumpversion configuration found in <path>`.
+Two mistakes fail the run:
+
+- **A path that does not exist** fails with `config file <path> does not exist`.
+- **A file with no `bumpversion` section** fails with
+  `no bumpversion configuration found in <path>`.
 
 ## TOML
 
-The native format. Everything lives under `[tool.bumpversion]`, each file is an entry in an array of
-tables, and each component's settings sit under `parts`. This `pyproject.toml` keeps the version in
-two places:
+The native format, laid out in three parts:
+
+- **`[tool.bumpversion]`** holds everything.
+- **Each file** is an entry in an array of tables.
+- **Each component's settings** sit under `parts`.
+
+This `pyproject.toml` keeps the version in two places:
 
 ```toml {title="pyproject.toml"}
 [project]

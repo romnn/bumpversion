@@ -6,9 +6,13 @@ weight: 4
 
 # Rust projects
 
-A Rust release has two things a plain version bump misses: `Cargo.lock`, which records each crate's
-version too, and in a workspace, the version requirements between sibling crates. This page sets up
-both. `Cargo.toml` is not read as a config file yet, so the settings live in `.bumpversion.toml`.
+A Rust release has two things a plain version bump misses:
+
+- **`Cargo.lock`**, which records each crate's version too.
+- **The version requirements between sibling crates**, in a workspace.
+
+This page sets up both. `Cargo.toml` is not read as a config file yet, so the settings live in
+`.bumpversion.toml`.
 
 ## Run it as cargo bumpversion
 

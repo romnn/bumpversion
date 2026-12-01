@@ -55,8 +55,10 @@ Every flag is listed in the [CLI reference](https://romnn.github.io/bumpversion/
 
 ### Rust projects
 
-Bumping the version in `Cargo.toml` leaves `Cargo.lock` stale. A pre-commit hook refreshes it, and
-`additional_files` carries it into the same release commit:
+Bumping the version in `Cargo.toml` leaves `Cargo.lock` stale. Two keys keep it in the release:
+
+- **`pre_commit_hooks`** runs a hook that refreshes it.
+- **`additional_files`** carries it into the same release commit.
 
 ```toml
 [tool.bumpversion]
@@ -75,9 +77,12 @@ The [Rust projects guide][lockfile] explains the hook and covers workspaces.
 
 [lockfile]: https://romnn.github.io/bumpversion/docs/rust/#keeping-cargolock-in-the-release-commit
 
-The [configuration reference](https://romnn.github.io/bumpversion/docs/configuration/reference/) lists
-every key, and the [version scheme](https://romnn.github.io/bumpversion/docs/configuration/versioning/)
-page covers pre-release ladders. The [documentation](https://romnn.github.io/bumpversion/) has the rest.
+The [documentation](https://romnn.github.io/bumpversion/) has the rest, such as:
+
+- **[Configuration reference](https://romnn.github.io/bumpversion/docs/configuration/reference/)**,
+  which lists every key.
+- **[Version scheme](https://romnn.github.io/bumpversion/docs/configuration/versioning/)**, which
+  covers pre-release ladders.
 
 #### Development
 

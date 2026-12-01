@@ -20,8 +20,12 @@ version = "latest"
 asset_pattern = "bumpversion_*_linux_amd64.tar.gz"
 ```
 
-`latest` takes the newest release, and an exact version such as `"0.0.14"` pins it. The pattern selects
-the Linux x86_64 `bumpversion` archive. Each release also ships
+`version` takes one of two forms:
+
+- **`latest`** takes the newest release.
+- **An exact version** such as `"0.0.14"` pins it.
+
+The pattern selects the Linux x86_64 `bumpversion` archive. Each release also ships
 `cargo-bumpversion` archives, and a plain name match would take them too.
 
 A `workflow_dispatch` job takes the component to bump, does the bump, and pushes the commit and tag. Its config must set `commit = true` and `tag = true`, because both default to `false`:
@@ -103,9 +107,13 @@ A dry run in a pull request checks that the config still matches the repository:
 ```
 
 `--allow-dirty` keeps the check from depending on a clean tree, and `--dry-run` writes nothing either
-way. The job fails when a configured `filename` is missing. A `glob` that matches nothing passes. A file that no longer contains the version does
-not fail the job, because `bumpversion` leaves it unchanged. Its block in the log says `no changes`,
-so compare the log with the files you expect to change.
+way. What the job reports depends on what has drifted:
+
+- **A configured `filename` that is missing** fails the job.
+- **A `glob` that matches nothing** passes.
+- **A file that no longer contains the version** does not fail the job, because `bumpversion` leaves
+  it unchanged. Its block in the log says `no changes`, so compare the log with the files you expect
+  to change.
 
 ## Version from the release commit
 
