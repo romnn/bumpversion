@@ -11,6 +11,11 @@ mod verbose;
 use clap::Parser;
 use std::process::ExitCode;
 
+// musl's own allocator serializes every allocation and holds on to freed memory.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     // Every expected failure is a typed error that `report_result` renders; the

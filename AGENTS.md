@@ -10,6 +10,33 @@ Project-specific instructions for coding agents working on `bumpversion`.
 - `crates/bumpversion-cli` — the `bumpversion` and `cargo-bumpversion` binaries.
   Argument parsing lives in `options.rs`, shared setup in `common.rs`.
 
+## Changelog and versioning
+
+A pull request with a user-facing change (a new feature, a fix users can
+notice, a behavior or breaking change) adds one bullet under `## Unreleased` in
+`CHANGELOG.md`: a bold one-line statement, optionally followed by one short
+sentence naming the config key, flag or command. Lead a breaking change with
+`**Breaking:**`. CI, tooling, tests, refactors and dependency bumps get no
+entry. A release moves the Unreleased entries under a new `## vX.Y.Z` heading
+before the bump, which commits `CHANGELOG.md` through `.bumpversion.toml`.
+
+A patch release keeps every user working without a change on their side: the
+commands and flags of `bumpversion` and `cargo-bumpversion`, and the
+configuration keys in every supported file (`.bumpversion.toml`,
+`pyproject.toml`, `.bumpversion.cfg`, `setup.cfg`), stay as they were. Anything
+that can break one of them, or a change in behavior users have to adapt to, such
+as a new default, is a minor release and its changelog entry is marked
+**Breaking:**. The `bumpversion` library crate is the CLI's internal layer and
+makes no stability promise of its own. Major versions are not used.
+
+## Design decisions
+
+`adr/` records bumpversion's lasting design decisions, one file each, with the
+reasons and the alternatives that lost. Read the ADRs that govern an area before
+changing it. A change that alters a recorded decision adds a new ADR that
+supersedes the old one and marks the old one `superseded by`; an accepted ADR's
+decision is never edited in place.
+
 ## Rust error handling in tests
 
 Do not scatter imports from `color_eyre::eyre::*` throughout test code. Import

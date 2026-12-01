@@ -2,12 +2,7 @@
 version: "3"
 
 vars:
-  # Pinned rather than `latest`: the 0.23.4 image's zig wrapper consumes `-dead_strip` as the
-  # `-exported_symbols_list` file when linking an Apple cdylib, and both `bumpversion` and its
-  # `serde-ini-spanned` dependency declare one, so the darwin release builds fail with "unable to
-  # read exported symbols list '-dead_strip'".
-  # 0.23.2 is the image the last good release used.
-  ZIGBUILD_IMAGE: ghcr.io/rust-cross/cargo-zigbuild:0.23.2
+  ZIGBUILD_IMAGE: ghcr.io/rust-cross/cargo-zigbuild:latest
   GORELEASER_VERSION: "2.17.0"
 
 tasks:
@@ -59,19 +54,24 @@ tasks:
     requires:
       vars: [GORELEASER_ARGS]
     cmds:
-      # The image contains the Rust and zig toolchains. GoReleaser is the only missing build tool,
-      # and Git requires safe.directory for a bind mount owned by another UID.
+      # The image ships zig and cargo-zigbuild but not goreleaser, and its Rust lags stable:
+      # rustup installs the current stable over it, and goreleaser adds the release targets.
+      # safe.directory: the bind-mounted repo is owned by another uid.
+      # fix_perms hands the outputs back to the host user only where the container's root is
+      # the host's root, as `0` in the outer column of `uid_map` says; under rootless Docker
+      # or Podman it already is the host user, and a chown would give them to a sub-uid.
       - >-
-        docker run --rm -e GITHUB_TOKEN -e TAP_GITHUB_TOKEN -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id
-        -g)" {{.DOCKER_ENV}} -v "${PWD}:/workspace" -w /workspace {{.ZIGBUILD_IMAGE}}
-        bash -euo pipefail -c '
-        fix_perms() { for d in target goreleaser-dist; do [ -e "$d" ] && chown -R
-        "${HOST_UID}:${HOST_GID}" "$d" || true; done; }; trap fix_perms EXIT; case "$(uname -m)" in
-        x86_64) arch=x86_64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported arch" >&2; exit 1
-        ;; esac; curl -sSfL
+        docker run --rm -e GITHUB_TOKEN -e TAP_GITHUB_TOKEN -e "HOST_UID=$(id -u)" -e
+        "HOST_GID=$(id -g)" {{.DOCKER_ENV}} -v "${PWD}:/workspace" -w /workspace
+        {{.ZIGBUILD_IMAGE}} bash -euo pipefail -c ' fix_perms() { read -r _ outer _
+        </proc/self/uid_map; [ "$outer" = 0 ] || return 0; for d in target goreleaser-dist;
+        do [ -e "$d" ] && chown -R "${HOST_UID}:${HOST_GID}" "$d" || true; done; }; trap
+        fix_perms EXIT; case "$(uname -m)" in x86_64) arch=x86_64 ;; aarch64|arm64)
+        arch=arm64 ;; *) echo "unsupported arch" >&2; exit 1 ;; esac; rustup toolchain
+        install stable --profile minimal --no-self-update; rustup default stable; curl -sSfL
         "https://github.com/goreleaser/goreleaser/releases/download/v{{.GORELEASER_VERSION}}/goreleaser_Linux_${arch}.tar.gz"
-        | tar -xz -C /usr/local/bin goreleaser; git config --global --add safe.directory "$(pwd)";
-        goreleaser {{.GORELEASER_ARGS}}'
+        | tar -xz -C /usr/local/bin goreleaser; git config --global --add safe.directory
+        "$(pwd)"; goreleaser {{.GORELEASER_ARGS}}'
 
   typos:
     desc: "check repository for typos"
@@ -155,6 +155,20 @@ tasks:
       - "DANGER: this bypasses the supply-chain cooldown and adopts brand-new (possibly compromised) releases. Prefer 'task upgrade' / 'task upgrade:minor'. Continue?"
     cmds:
       - "cooldown upgrade --latest {{.CLI_ARGS}}"
+
+  mise:upgrade:
+    desc: "upgrade mise-managed tools and refresh the lockfile"
+    env:
+      # A fresh release is invisible for up to an hour behind mise's remote-versions cache
+      # (fetch_remote_versions_cache = "1h"); upgrading is exactly when the listing must be live.
+      MISE_FETCH_REMOTE_VERSIONS_CACHE: "0s"
+      # mise resolves `latest` for GitHub tools through its hosted version index, which trails a
+      # fresh release even with that cache off.
+      # Asking GitHub directly lets an upgrade adopt a release the moment it is published.
+      MISE_USE_VERSIONS_HOST: "0"
+    cmds:
+      - mise upgrade {{.CLI_ARGS}}
+      - mise lock
 
   unused:
     desc: "check for unused cargo workspace dependencies"

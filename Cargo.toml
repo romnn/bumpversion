@@ -1,8 +1,6 @@
 [workspace]
-resolver = "2"
-members = [
-  "crates/*",
-]
+members = ["crates/*"]
+resolver = "3"
 
 [workspace.lints.rust]
 warnings = { level = "warn", priority = -1 }
@@ -19,11 +17,14 @@ panic = "deny"
 unreachable = "deny"
 unimplemented = "deny"
 todo = "deny"
+dbg_macro = "deny"
 indexing_slicing = "deny"
 missing_errors_doc = "warn"
 await_holding_lock = "deny"
-allow_attributes_without_reason = "deny"
+self_named_module_files = "deny" # a module with submodules lives in foo/mod.rs, never foo.rs + foo/
+allow_attributes_without_reason = "deny" # every #[allow] must carry reason = "..."
 
+# Allowed
 map_unwrap_or = "allow"
 assigning_clones = "allow"
 struct_excessive_bools = "allow"
@@ -33,7 +34,7 @@ version = "0.0.14"
 edition = "2024"
 authors = ["romnn <contact@romnn.com>"]
 description = "Update all version strings in your project and optionally commit and tag the changes"
-license-file = "LICENSE"
+license = "MIT"
 readme = "README.md"
 homepage = "https://github.com/romnn/bumpversion"
 repository = "https://github.com/romnn/bumpversion"
@@ -45,6 +46,8 @@ codegen-units = 1
 strip = "symbols"
 
 [workspace.dependencies]
+bumpversion = { path = "crates/bumpversion" }
+
 thiserror = "2"
 tracing = "0"
 
