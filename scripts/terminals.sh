@@ -122,11 +122,11 @@ mkdir -p "$out"
 setup landing
 capture release "bumpversion patch" "git grep 1.4.3" "git log --oneline -1" "git tag"
 
-# The getting started guide's preview of its first release, with the first file's block and without
-# the others, which look the same.
+# The getting started guide's preview of its first release, without the config file's block, which
+# looks the same as the manifest's.
 setup simple
 capture dry-run "bumpversion --dry-run --verbose patch"
-elide dry-run "[/tmp/widget/README.md]" "[pre-commit]"
+elide dry-run "[/tmp/widget/.bumpversion.toml]" "[pre-commit]"
 
 # Bumping: the start of the report with the components under each version.
 setup simple
@@ -147,13 +147,13 @@ elide hooks "[/tmp/widget/src/version.rs]" "[pre-commit]"
 
 # The clean-tree check refuses a bump while a tracked file has uncommitted changes.
 setup simple
-echo "Changed but not committed." >>"$work/README.md"
+echo "# Changed but not committed." >>"$work/Cargo.toml"
 capture dirty "bumpversion patch"
 
 # A configured file that does not exist.
 setup simple
-rm "$work/README.md"
-git -C "$work" commit -qam "Remove the README"
+rm "$work/Cargo.toml"
+git -C "$work" commit -qam "Remove the manifest"
 capture missing-file "bumpversion patch"
 
 # Recovering from a failed bump: a failure at each stage.

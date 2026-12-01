@@ -22,7 +22,6 @@ $ bumpversion --dry-run --verbose patch
 [34m [DRY-RUN] [0m	[2mno pre-commit hooks defined[0m
 [34m [DRY-RUN] [0m[35m[commit][0m
 [34m [DRY-RUN] [0m	[2m   add[0m [36m/tmp/widget/Cargo.toml[0m
-[34m [DRY-RUN] [0m	[2m   add[0m [36m/tmp/widget/README.md[0m
 [34m [DRY-RUN] [0m	[2m   add[0m [36m/tmp/widget/.bumpversion.toml[0m
 [34m [DRY-RUN] [0m	[2mcommit[0m [36mBump version: 1.4.2 → 1.4.3[0m
 [34m [DRY-RUN] [0m[35m[tag][0m

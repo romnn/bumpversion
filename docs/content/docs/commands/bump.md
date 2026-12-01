@@ -53,7 +53,7 @@ does not come from incrementing a component.
 ## Previewing and the verbose report
 
 `--dry-run` (or `-n`) writes nothing: no file is touched, no commit is made, and no hook runs. The
-[getting started guide]({{< ref "/docs/getting-started.md#5-preview-the-bump" >}}) shows the full
+[getting started guide]({{< ref "/docs/getting-started.md#5-preview-the-bump" >}}) shows the
 report of a dry run for a small project.
 
 `-v` prints the report, and `-vv` adds the components under each version. That is the fastest way

@@ -43,7 +43,6 @@ committed, and the rewritten files stay in the working tree:
 $ git status --short
  M .bumpversion.toml
  M Cargo.toml
- M README.md
 ```
 
 Fix the hook, then [finish the release](#finishing-the-release-with-finalize) or

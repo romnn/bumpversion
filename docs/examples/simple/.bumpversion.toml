@@ -5,6 +5,3 @@ tag = true
 
 [[tool.bumpversion.files]]
 filename = "Cargo.toml"
-
-[[tool.bumpversion.files]]
-filename = "README.md"

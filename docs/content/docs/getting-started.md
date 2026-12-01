@@ -49,8 +49,8 @@ bumpversion --version
 
 ## 2. Write .bumpversion.toml
 
-Create `.bumpversion.toml` at the repository root. This example is for a project whose version is
-in two files it already has:
+Create `.bumpversion.toml` at the repository root. This example is for a Rust crate whose version
+is in its manifest:
 
 ```toml {title="Cargo.toml"}
 [package]
@@ -59,13 +59,7 @@ version = "1.4.2"
 edition = "2024"
 ```
 
-```markdown {title="README.md"}
-# widget 1.4.2
-
-Install with `cargo add widget@1.4.2`.
-```
-
-The config names both:
+The config names that file:
 
 ```toml {title=".bumpversion.toml"}
 [tool.bumpversion]
@@ -75,16 +69,14 @@ tag = true
 
 [[tool.bumpversion.files]]
 filename = "Cargo.toml"
-
-[[tool.bumpversion.files]]
-filename = "README.md"
 ```
 
 Each part of it does one job:
 
 - `current_version` is the version the repository has now.
 - Each `[[tool.bumpversion.files]]` entry names one file. Every occurrence of the current version in
-  that file is replaced, so both lines of `README.md` change.
+  that file is replaced. A project whose version is also in its README or a source file adds an
+  entry for each.
 - `commit = true` commits the changed files, and `tag = true` tags the commit. Both default to
   `false`, so a bump without them only edits files.
 
@@ -124,8 +116,7 @@ new_version=1.4.3
 report from top to bottom:
 
 - Each file gets a block headed by its absolute path, here in a repository at `/tmp/widget`, with
-  the replacement and a diff. The blocks for `README.md` and `.bumpversion.toml`, left out below,
-  look the same.
+  the replacement and a diff. The block for `.bumpversion.toml`, left out below, looks the same.
 - The commit block lists the files it stages, then the message.
 - The tag block shows the tag name and message.
 

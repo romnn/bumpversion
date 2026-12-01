@@ -1,6 +1,6 @@
 $ bumpversion patch
 [1;31merror:[0m working directory is not clean
 
-  [36mREADME.md[0m
+  [36mCargo.toml[0m
 
 Commit or stash these changes, or pass --allow-dirty to bump anyway.
