@@ -172,27 +172,26 @@ url = "https://github.com/romnn/cooldown/releases/download/v0.0.23/cooldown_0.0.
 url_api = "https://api.github.com/repos/romnn/cooldown/releases/assets/608086538"
 
 [[tools."github:romnn/illumine"]]
-version = "0.1.1"
+version = "0.2.0"
 backend = "github:romnn/illumine"
 specifiers = ["latest"]
 
 [tools."github:romnn/illumine"."platforms.linux-x64"]
-checksum = "sha256:1efd505610a8c1360f418894c609b087a9564e8a5b8395b72671dde504161ee8"
-checksum_source = "mise-versions"
-url = "https://github.com/romnn/illumine/releases/download/v0.1.1/illumine_0.1.1_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/809600680"
+checksum = "sha256:d5fa698f3cb656edadb6d5898eb2767a71b9e0406ab8ad0c2ddd61eb72cf4f30"
+url = "https://github.com/romnn/illumine/releases/download/v0.2.0/illumine_0.2.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/815496880"
 
 [tools."github:romnn/illumine"."platforms.macos-arm64"]
-checksum = "sha256:42cc37abb6f79620d899ae0648525fc1c4d4f0462e39f32a9f8a16eda362eeb7"
+checksum = "sha256:6d44aeb12113f444bfaadbb6454db54837750c517094aa350b9703db2a150097"
 checksum_source = "mise-versions"
-url = "https://github.com/romnn/illumine/releases/download/v0.1.1/illumine_0.1.1_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/809600773"
+url = "https://github.com/romnn/illumine/releases/download/v0.2.0/illumine_0.2.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/815496868"
 
 [tools."github:romnn/illumine"."platforms.windows-x64"]
-checksum = "sha256:035303e08a1aa71e99154f8feb38f2a3b4c0c9843d845eeca9bdf19b85dea895"
+checksum = "sha256:ae83fc5eea38afa2a2bbd8054cf7bd7d9b32997c4b3825a63390a2c5a9bfd57b"
 checksum_source = "mise-versions"
-url = "https://github.com/romnn/illumine/releases/download/v0.1.1/illumine_0.1.1_windows_amd64.zip"
-url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/809600676"
+url = "https://github.com/romnn/illumine/releases/download/v0.2.0/illumine_0.2.0_windows_amd64.zip"
+url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/815496976"
 
 [[tools."github:rust-cross/cargo-zigbuild"]]
 version = "0.23.4"
