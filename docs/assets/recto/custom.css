@@ -1,10 +1,7 @@
-/* The landing page: the title and lead and the install commands as rows, in one column as wide as
-   the text below them. */
-.intro {
-    max-width: var(--measure);
-}
-
+/* The landing page: the title and lead and the install commands as rows, as wide as the text
+   below them, which starts where every other page's text starts. */
 .intro__header {
+    max-width: var(--measure);
     margin-bottom: 2.25rem;
 }
 
