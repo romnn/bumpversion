@@ -34,13 +34,25 @@ export LC_ALL=C
 # `--color always` colors bumpversion's own output, and CLICOLOR_FORCE the diffs in its report.
 export BUMPVERSION_COLOR=always CLICOLOR_FORCE=1
 
-# Git takes the author from the caller's own config, so that config stays, but every setting that
-# shapes a capture is fixed here, above any config file: color as in a terminal, `git log` without
-# branch and tag names, tags in name order, the repository's own hooks and no signing.
+# Git takes the author from the caller's own config, so that config stays.
+# The settings known to change what the captured git commands print are fixed here instead, above
+# any config file: git's default colors, `git log` without branch and tag names, tags one per line
+# in name order, plain `git grep` lines, no hook templates, the repository's own hooks and no
+# signing.
+# A setting missing from this list can still leak in from the caller's config.
+# Git variables that point at another repository, as when the script runs from a git hook, are
+# cleared first.
+while read -r variable; do
+  unset "$variable"
+done < <(git rev-parse --local-env-vars)
 git_settings=(
-  color.ui=always color.diff=always color.grep=always
-  log.decorate=no log.showSignature=false grep.lineNumber=false tag.sort=refname
-  core.hooksPath=.git/hooks commit.gpgSign=false tag.gpgSign=false
+  color.ui=always color.diff=always color.grep=always color.diff.commit=yellow
+  color.grep.filename=magenta color.grep.separator=cyan "color.grep.match=bold red"
+  color.grep.lineNumber=green
+  log.decorate=no log.showSignature=false tag.sort=refname column.ui=never column.tag=never
+  grep.lineNumber=false grep.column=false
+  init.templateDir= core.hooksPath=.git/hooks
+  commit.gpgSign=false tag.gpgSign=false tag.forceSignAnnotated=false
 )
 export GIT_CONFIG_COUNT=${#git_settings[@]}
 for i in "${!git_settings[@]}"; do
@@ -88,15 +100,19 @@ capture() {
 # Cut a capture down to the part its page explains: replace its lines from the first one containing
 # <from> up to, but not including, the next one containing <to> with "...".
 # Without <to>, the cut runs to the end.
-# It fails when no line contains <from>, so a changed report cannot reach a page uncut.
+# It fails when a marker is missing, so a changed report cannot reach a page cut wrongly.
 elide() {
   local file="$out/$1.ansi"
-  awk -v from="$2" -v to="${3:-}" '
+  if ! awk -v from="$2" -v to="${3:-}" '
     !cut && !done && index($0, from) { cut = 1; print "..."; next }
     cut && to != "" && index($0, to) { cut = 0; done = 1 }
     !cut { print }
-    END { if (!cut && !done) exit 1 }
-  ' "$file" >"$file.new"
+    END { if (!done && !(cut && to == "")) exit 1 }
+  ' "$file" >"$file.new"; then
+    rm -f "$file.new"
+    echo "elide $1: no line contains \"$2\"${3:+ followed by one containing \"$3\"}" >&2
+    return 1
+  fi
   mv "$file.new" "$file"
 }
 
@@ -148,6 +164,7 @@ setup simple 'pre_commit_hooks = ["false"]'
 capture pre-commit-hook-failed "bumpversion patch"
 
 setup simple
+mkdir -p "$work/.git/hooks"
 printf '#!/bin/sh\necho lint failed >&2\nexit 1\n' >"$work/.git/hooks/pre-commit"
 chmod +x "$work/.git/hooks/pre-commit"
 capture commit-failed "bumpversion patch"
