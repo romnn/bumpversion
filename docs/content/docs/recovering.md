@@ -90,11 +90,15 @@ It does not rewrite the files again, and it does not run the setup hooks. It hon
 
 ## Undoing the rewrites
 
-To abandon the bump, put back each file the report lists:
+To abandon the bump, put back each file the report lists. The second form also unstages the file:
 
-- **Not staged**, as after a pre-commit hook failure: `git restore <file>`.
-- **Staged**, as after a failure at the commit step:
-  `git restore --source=HEAD --staged --worktree <file>`, which also unstages it.
+```bash
+# Not staged, as after a pre-commit hook failure
+git restore Cargo.toml
+
+# Staged, as after a failure at the commit step
+git restore --source=HEAD --staged --worktree Cargo.toml
+```
 
 Put back the files a hook wrote too, such as a regenerated `CHANGELOG.md` or `Cargo.lock`. Name the
 files one by one: a file that holds other unsaved edits loses them too.
