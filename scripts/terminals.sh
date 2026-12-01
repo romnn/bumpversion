@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Capture bumpversion's colored output for the documentation site.
 #
-# Each capture runs the binary built from this checkout in a throwaway repository made from one of
-# the example projects in docs/examples/, and writes the session to docs/assets/terminals/<name>.ansi.
+# Each capture runs commands with the binary built from this checkout in a throwaway repository made
+# from one of the example projects in docs/examples/, and writes the session to
+# docs/assets/terminals/<name>.ansi.
 # A page shows it with {{< terminal "<name>" >}}.
 #
 # Regenerating changes nothing until bumpversion's output does:
 #   * the repository is always at /tmp/widget in the output, whatever mktemp picked;
 #   * the random name of the temporary commit message file is replaced with a fixed one;
-#   * no capture shows a commit hash, a date or a duration.
+#   * a commit hash is replaced with a fixed one, and no capture shows a date or a duration.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,7 +17,7 @@ examples="$repo/docs/examples"
 out="$repo/docs/assets/terminals"
 
 cargo build --quiet -p bumpversion-cli --bin bumpversion --manifest-path "$repo/Cargo.toml"
-bv="$repo/target/debug/bumpversion"
+export PATH="$repo/target/debug:$PATH"
 
 # `pwd -P` resolves a symlinked temporary directory, as on macOS, because bumpversion prints
 # canonical paths.
@@ -42,76 +43,116 @@ setup() {
     mv "$config.new" "$config"
   fi
   git -C "$work" init -q -b main
+  # A session's git output does not depend on the global config: it is in color, as in a terminal,
+  # and `git log` leaves out branch and tag names, which `git tag` shows.
+  git -C "$work" config color.ui always
+  git -C "$work" config color.diff always
+  git -C "$work" config log.decorate no
   git -C "$work" add -A
   git -C "$work" commit -qm "Initial commit"
-  git -C "$work" tag "v$(cd "$work" && "$bv" show current_version)"
+  git -C "$work" tag "v$(cd "$work" && bumpversion show current_version)"
 }
 
-# Run `bumpversion <args>` in $work and write the command and its output to $out/<name>.ansi.
+# `git log --oneline` starts each line with the commit's hash in yellow.
+# The hash depends on the author and the time, so the capture pins it.
+yellow=$'\e[33m'
+
+# Run each command in $work and write the commands and their output to $out/<name>.ansi, with a
+# blank line between one command's output and the next command.
 # Some captures show a failing bump, so a non-zero exit is part of the session.
 capture() {
   local name="$1"
   shift
-  {
-    printf '$ bumpversion %s\n' "$*"
-    (cd "$work" && "$bv" "$@" 2>&1) || true
-  } | sed -e "s|$work|/tmp/widget|g" -e "s|$scratch/\.tmp[[:alnum:]]*/|/tmp/.tmpXXXXXX/|g" \
-    >"$out/$name.ansi"
+  local command separator=""
+  for command in "$@"; do
+    printf '%s$ %s\n' "$separator" "$command"
+    separator=$'\n'
+    (cd "$work" && bash -c "$command" 2>&1) || true
+  done | sed -e "s|$work|/tmp/widget|g" -e "s|$scratch/\.tmp[[:alnum:]]*/|/tmp/.tmpXXXXXX/|g" \
+    -e "s|^$yellow[0-9a-f]\{7,\}|${yellow}4f1c2ab|" >"$out/$name.ansi"
   echo "wrote $out/$name.ansi"
+}
+
+# Cut a capture down to the part its page explains: replace its lines from the first one containing
+# <from> up to, but not including, the next one containing <to> with "...".
+# Without <to>, the cut runs to the end.
+elide() {
+  local file="$out/$1.ansi"
+  awk -v from="$2" -v to="${3:-}" '
+    !cut && !done && index($0, from) { cut = 1; print "..."; next }
+    cut && to != "" && index($0, to) { cut = 0; done = 1 }
+    !cut { print }
+  ' "$file" >"$file.new"
+  mv "$file.new" "$file"
 }
 
 mkdir -p "$out"
 
-# The landing page: a release beside the config that drives it.
+# The landing page: a release, then the version strings it rewrote and the commit and tag it made.
 setup landing
-capture release --verbose patch
+capture release "bumpversion patch" "git grep 1.4.3" "git log --oneline -1" "git tag"
 
-# The getting started guide's preview of its first release.
+# The getting started guide's preview of its first release, with the first file's block and without
+# the others, which look the same.
 setup simple
-capture dry-run --dry-run --verbose patch
+capture dry-run "bumpversion --dry-run --verbose patch"
+elide dry-run "[/tmp/widget/README.md]" "[pre-commit]"
 
-# Hooks: the hooks example's preview, which lists every hook it would run.
+# Bumping: the start of the report with the components under each version.
+setup simple
+capture components "bumpversion --dry-run -vv patch"
+elide components "[/tmp/widget/Cargo.toml]"
+
+# Rust projects: the root manifest's block of a workspace's preview.
+setup workspace
+capture workspace "bumpversion --dry-run --verbose patch"
+elide workspace "[current version]" "[/tmp/widget/Cargo.toml]"
+elide workspace "[/tmp/widget/.bumpversion.toml]"
+
+# Hooks: the hooks example's preview, which lists every hook it would run, without the file blocks
+# between them.
 setup hooks
-capture hooks --dry-run --verbose bump minor
+capture hooks "bumpversion --dry-run --verbose bump minor"
+elide hooks "[/tmp/widget/src/version.rs]" "[pre-commit]"
 
 # The clean-tree check refuses a bump while a tracked file has uncommitted changes.
 setup simple
 echo "Changed but not committed." >>"$work/README.md"
-capture dirty patch
+capture dirty "bumpversion patch"
 
 # A configured file that does not exist.
 setup simple
 rm "$work/README.md"
 git -C "$work" commit -qam "Remove the README"
-capture missing-file patch
+capture missing-file "bumpversion patch"
 
 # Recovering from a failed bump: a failure at each stage.
 setup simple 'setup_hooks = ["echo boom >&2; false"]'
-capture setup-hook-failed patch
+capture setup-hook-failed "bumpversion patch"
 
 setup simple 'pre_commit_hooks = ["false"]'
-capture pre-commit-hook-failed patch
+capture pre-commit-hook-failed "bumpversion patch"
 
 setup simple
 printf '#!/bin/sh\necho lint failed >&2\nexit 1\n' >"$work/.git/hooks/pre-commit"
 chmod +x "$work/.git/hooks/pre-commit"
-capture commit-failed patch
+capture commit-failed "bumpversion patch"
 
 setup simple 'post_commit_hooks = ["sh scripts/notify.sh"]'
-capture post-commit-hook-failed patch
+capture post-commit-hook-failed "bumpversion patch"
 
 # Finishing the release with finalize, after the files were rewritten but not committed, then
 # finalizing again once the release is tagged.
 setup simple
-(cd "$work" && "$bv" patch --no-commit --no-tag)
-capture finalize finalize --allow-dirty
-capture finalize-tagged finalize --allow-dirty
+(cd "$work" && bumpversion patch --no-commit --no-tag)
+capture finalize "bumpversion finalize --allow-dirty"
+capture finalize-tagged "bumpversion finalize --allow-dirty"
 
 # Finalize needs a tag for the previous release.
 setup simple
 git -C "$work" tag -d v1.4.2 >/dev/null
-capture finalize-untagged finalize
+capture finalize-untagged "bumpversion finalize"
 
 # `show` warns about a variable it does not know.
 setup simple
-capture show-unknown show tag_name
+capture show-unknown "bumpversion show tag_name"

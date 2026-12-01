@@ -6,6 +6,9 @@ weight: 1
 
 # Bumping
 
+A bump rewrites the version in every configured file, then commits and tags the change. This page
+covers what it does step by step, how to preview it, and how to change one run.
+
 ## How a bump runs
 
 A bump does these things, in order:
@@ -27,10 +30,17 @@ diff, the commit message and the tag, and no side effects.
 ## Selecting a component
 
 ```bash
-bumpversion patch                       # shorthand for the standard components
-bumpversion bump patch                  # explicit; works for any component
-bumpversion bump pre_label              # a component you defined in `parse`
-bumpversion --new-version 2.0.0         # set the version directly
+# Shorthand for the standard components
+bumpversion patch
+
+# Explicit, and works for any component
+bumpversion bump patch
+
+# A component you defined in `parse`
+bumpversion bump pre_label
+
+# Set the version directly
+bumpversion --new-version 2.0.0
 ```
 
 `major`, `minor` and `patch` are commands of their own because most projects use them. Any other
@@ -49,17 +59,7 @@ report of a dry run for a small project.
 `-v` prints the report, and `-vv` adds the components under each version. That is the fastest way
 to see why a bump produced the number it did. The report begins:
 
-```console
-$ bumpversion --dry-run -vv patch
- [DRY-RUN] [current version]
- [DRY-RUN] 	1.4.2
- [DRY-RUN] 	major=1  minor=4  patch=2
- [DRY-RUN] [setup]
- [DRY-RUN] 	no setup hooks defined
- [DRY-RUN] [new version]
- [DRY-RUN] 	1.4.3
- [DRY-RUN] 	major=1  minor=4  patch=3
-```
+{{< terminal "components" >}}
 
 The report is made of these blocks, in order:
 
@@ -94,6 +94,11 @@ bumpversion patch --commit --tag
 bumpversion patch --allow-dirty
 ```
 
-`--current-version` and `--new-version` override the versions. `--parse` and `--serialize` override the
-scheme. `--search` and `--replace` override the templates. `--tag-name`, `--tag-message` and `--message`
-override the commit and tag templates.
+Other flags override one part of the config each:
+
+| Flags | Override |
+| --- | --- |
+| `--current-version`, `--new-version` | The versions. |
+| `--parse`, `--serialize` | The version scheme. |
+| `--search`, `--replace` | The search and replace templates. |
+| `--message`, `--tag-name`, `--tag-message` | The commit and tag templates. |

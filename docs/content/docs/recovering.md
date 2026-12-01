@@ -8,12 +8,16 @@ weight: 5
 
 A bump runs in stages, and where it fails decides what is left behind:
 
-- **A setup hook fails:** nothing is rewritten. Fix the cause and bump again.
-- **A pre-commit hook or the commit fails:** the rewritten files stay in the working tree. Finish
-  the release with `finalize`, or undo the rewrites.
-- **A post-commit hook fails:** the commit and tag stay. Run the failed step by hand.
-- **The bump worked, but was the wrong one:** remove the tag and the commit, as long as neither is
-  pushed.
+- **[A setup hook fails](#a-setup-hook-fails-no-version-change-is-written):** nothing is
+  rewritten. Fix the cause and bump again.
+- **[A pre-commit hook](#a-pre-commit-hook-fails-the-changes-stay-in-the-working-tree) or
+  [the commit](#the-commit-fails-the-changes-are-staged) fails:** the rewritten files stay in the
+  working tree. [Finish the release](#finishing-the-release-with-finalize) with `finalize`, or
+  [undo the rewrites](#undoing-the-rewrites).
+- **[A post-commit hook fails](#a-post-commit-hook-fails-nothing-is-rolled-back):** the commit and
+  tag stay. Run the failed step by hand.
+- **[The bump worked, but was the wrong one](#undoing-a-bump-that-worked):** remove the tag and the
+  commit, as long as neither is pushed.
 
 The examples on this page come from a repository at `/tmp/widget`.
 
@@ -68,7 +72,10 @@ Fix the hook and run the failed step by hand. Do not bump again, which would mak
 
 ## Finishing the release with finalize
 
-{{< command "bumpversion finalize --allow-dirty" >}}
+{{< terminal "finalize" >}}
+
+`--allow-dirty` is needed because the rewritten files are not committed yet. The warning is expected:
+the config is ahead of the last tag until `finalize` tags the release.
 
 `finalize` needs a tag for the previous release. It takes the previous version from the latest tag,
 and the configured `current_version` as the new one. Then it:
@@ -80,11 +87,6 @@ and the configured `current_version` as the new one. Then it:
 
 It does not rewrite the files again, and it does not run the setup hooks. It honors the configured
 `commit` and `tag` settings.
-
-`--allow-dirty` is needed because the rewritten files are not committed yet. While the config is ahead
-of the last tag, bumpversion warns about the mismatch, and the warning is expected here:
-
-{{< terminal "finalize" >}}
 
 ## Undoing the rewrites
 

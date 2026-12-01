@@ -15,8 +15,9 @@ The workflow installs bumpversion with [mise](https://mise.jdx.dev), from the re
 `mise.toml`, next to the rest of the toolchain:
 
 ```toml {title="mise.toml"}
-[tools]
-"github:romnn/bumpversion" = { version = "latest", asset_pattern = "bumpversion_*_linux_amd64.tar.gz" }
+[tools."github:romnn/bumpversion"]
+version = "latest"
+asset_pattern = "bumpversion_*_linux_amd64.tar.gz"
 ```
 
 `latest` takes the newest release, and an exact version such as `"0.0.14"` pins it. The pattern selects
@@ -25,7 +26,7 @@ the Linux x86_64 `bumpversion` archive. Each release also ships
 
 A `workflow_dispatch` job takes the component to bump, does the bump, and pushes the commit and tag. Its config must set `commit = true` and `tag = true`, because both default to `false`:
 
-```yaml
+```yaml {title=".github/workflows/release.yaml"}
 name: release
 on:
   workflow_dispatch:
@@ -45,10 +46,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # bumpversion reads tag state, and the release commit is pushed back.
+          # bumpversion reads the tags, and the release commit is pushed
+          # back.
           fetch-depth: 0
-          # A personal access token or GitHub App token that can push, so the
-          # pushed tag starts the publish workflow.
+          # A personal access token or GitHub App token that can push,
+          # so the pushed tag starts the publish workflow.
           token: ${{ secrets.RELEASE_TOKEN }}
       - uses: jdx/mise-action@v5
       - name: Configure git author
@@ -81,7 +83,7 @@ read later without checking out the commit.
 Keep the bump and the publish in separate workflows. The bump workflow pushes a tag, and a second
 workflow runs on it:
 
-```yaml
+```yaml {title=".github/workflows/publish.yaml"}
 name: publish
 on:
   push:
@@ -113,7 +115,8 @@ A build that needs the version it is producing can read it from the config, with
 - id: version
   run: |
     set -o pipefail
-    # Warnings, such as a tag mismatch, print to stdout before the value, so keep the last line.
+    # Warnings, such as a tag mismatch, print to stdout before the
+    # value, so keep the last line.
     version=$(bumpversion show current_version | tail -n 1)
     echo "version=$version" >> "$GITHUB_OUTPUT"
 ```

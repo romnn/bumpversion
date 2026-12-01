@@ -1,0 +1,20 @@
+$ bumpversion --dry-run --verbose patch
+...
+[34m [DRY-RUN] [0m[35m[/tmp/widget/Cargo.toml][0m
+[34m [DRY-RUN] [0m	replacing `[31m{current_version}[0m` ([2;31m1.4.2[0m) with `[32m{new_version}[0m` ([2;32m1.4.3[0m)
+[34m [DRY-RUN] [0m
+[34m [DRY-RUN] [0m	[1mDifferences[0m ([31m[2m-[0m[31mbefore[0m|[32m[2m+[0m[32mafter[0m):[0;0m
+[34m [DRY-RUN] [0m	[1m[2m [0m[2mmembers = ["widget", "macros"][0;0m
+[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2mresolver = "3"[0;0m
+[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2m[0;0m
+[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2m[workspace.package][0;0m
+[34m [DRY-RUN] [0m	[0m[31m[1m[2m-[0m[31mversion = "[0m[31m[1m[4m1.4.2[0m[31m"[0;0m
+[34m [DRY-RUN] [0m	[0m[32m[1m[2m+[0m[32mversion = "[0m[32m[1m[4m1.4.3[0m[32m"[0;0m
+[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2medition = "2024"[0;0m
+[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2m[0;0m
+[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2m[workspace.dependencies][0;0m
+[34m [DRY-RUN] [0m	[0m[31m[1m[2m-[0m[31mwidget-macros = { version = "[0m[31m[1m[4m1.4.2[0m[31m", path = "macros" }[0;0m
+[34m [DRY-RUN] [0m	[0m[32m[1m[2m+[0m[32mwidget-macros = { version = "[0m[32m[1m[4m1.4.3[0m[32m", path = "macros" }[0;0m
+[34m [DRY-RUN] [0m	[0m[0;0m
+[34m [DRY-RUN] [0m
+...

@@ -8,7 +8,7 @@ weight: 2
 
 Each `[[tool.bumpversion.files]]` entry names one file or one glob:
 
-```toml
+```toml {title=".bumpversion.toml"}
 [[tool.bumpversion.files]]
 filename = "Cargo.toml"
 
@@ -23,7 +23,7 @@ and the run fails. The config file is always rewritten and committed, so it is n
 
 Every entry has a `search` template and a `replace` template. They default to:
 
-```toml
+```toml {title=".bumpversion.toml"}
 search  = "{current_version}"
 replace = "{new_version}"
 ```
@@ -41,7 +41,7 @@ A bare `{current_version}` is too broad when the same string appears somewhere i
 such as a pinned dependency with the same version number. Give the entry enough context to match only
 what it should:
 
-```toml
+```toml {title=".bumpversion.toml"}
 [[tool.bumpversion.files]]
 filename = "package.json"
 search   = '"version": "{current_version}"'
@@ -54,7 +54,7 @@ the global keys.
 In a Rust crate, an external dependency can have the same version as the crate itself, and a bare
 `{current_version}` would change it too. A multi-line search takes the package name as context:
 
-```toml
+```toml {title=".bumpversion.toml"}
 [[tool.bumpversion.files]]
 filename = "Cargo.toml"
 search = '''
@@ -75,7 +75,7 @@ package. Matched files are processed in sorted order, and adding a package needs
 
 `glob_exclude` removes matches. It is TOML only:
 
-```toml
+```toml {title=".bumpversion.toml"}
 [[tool.bumpversion.files]]
 glob = "packages/*/package.json"
 glob_exclude = ["packages/internal/package.json"]
@@ -113,7 +113,7 @@ change either result yet.
 for a file that a [hook]({{< ref "/docs/configuration/hooks.md" >}}) regenerates, such as a lockfile or
 a changelog:
 
-```toml
+```toml {title=".bumpversion.toml"}
 additional_files = ["Cargo.lock", "CHANGELOG.md"]
 ```
 

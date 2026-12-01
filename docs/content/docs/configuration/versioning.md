@@ -13,7 +13,7 @@ Two keys define what a version is:
 
 The defaults describe a SemVer version:
 
-```toml
+```toml {title=".bumpversion.toml"}
 parse = '(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)'
 serialize = ["{major}.{minor}.{patch}"]
 ```
@@ -92,7 +92,7 @@ new_version=1.2.1-alpha.0
 A reset sends `pre_n` to `0`, which is why `beta` starts at `beta.0`. To start each stage at `1`,
 give `pre_n` a `first_value`:
 
-```toml
+```toml {title=".bumpversion.toml"}
 [tool.bumpversion.parts.pre_n]
 first_value = "1"
 ```
@@ -131,7 +131,7 @@ By default, a reset goes to the first entry of `values`, or to `0` for a numeric
 changes that. It is what makes a pre-release ladder collapse properly: pointing it at the optional
 value makes a `patch` bump on `1.2.0-alpha.1` give a plain release.
 
-```toml
+```toml {title=".bumpversion.toml"}
 [tool.bumpversion.parts.pre_label]
 values = ["alpha", "beta", "rc", "final"]
 optional_value = "final"
@@ -170,7 +170,7 @@ version to start from, for a config file that has drifted from the repository.
 `parse` and `serialize` can also be set in a `[[files]]` entry, for a file that spells the version
 differently, such as a header that holds only `major.minor`:
 
-```toml
+```toml {title=".bumpversion.toml"}
 [[tool.bumpversion.files]]
 filename = "docs/conf.py"
 serialize = ["{major}.{minor}"]

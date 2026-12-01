@@ -1,43 +1,12 @@
-$ bumpversion --verbose patch
-[34m[current version][0m
-	[1;33m1.4.2[0m
-[35m[setup][0m
-	[2mno setup hooks defined[0m
-[34m[new version][0m
-	[1;33m1.4.3[0m
+$ bumpversion patch
 
-[35m[/tmp/widget/Cargo.toml][0m
-	replacing `[31m{current_version}[0m` ([2;31m1.4.2[0m) with `[32m{new_version}[0m` ([2;32m1.4.3[0m)
+$ git grep 1.4.3
+[35m.bumpversion.toml[m[36m:[mcurrent_version = "[1;31m1.4.3[m"
+[35mCargo.toml[m[36m:[mversion = "[1;31m1.4.3[m"
 
-	[1mDifferences[0m ([31m[2m-[0m[31mbefore[0m|[32m[2m+[0m[32mafter[0m):[0;0m
-	[1m[2m [0m[2m[package][0;0m
-	[0m[1m[2m [0m[2mname = "widget"[0;0m
-	[0m[31m[1m[2m-[0m[31mversion = "[0m[31m[1m[4m1.4.2[0m[31m"[0;0m
-	[0m[32m[1m[2m+[0m[32mversion = "[0m[32m[1m[4m1.4.3[0m[32m"[0;0m
-	[0m[1m[2m [0m[2medition = "2024"[0;0m
-	[0m[0;0m
+$ git log --oneline -1
+[33m4f1c2ab[m Bump version: 1.4.2 → 1.4.3
 
-[35m[/tmp/widget/.bumpversion.toml][0m
-	replacing `[31m{current_version}[0m` ([2;31m1.4.2[0m) with `[32m{new_version}[0m` ([2;32m1.4.3[0m)
-
-	[1mDifferences[0m ([31m[2m-[0m[31mbefore[0m|[32m[2m+[0m[32mafter[0m):[0;0m
-	[1m[2m [0m[2m[tool.bumpversion][0;0m
-	[0m[31m[1m[2m-[0m[31mcurrent_version = "[0m[31m[1m[4m1.4.2[0m[31m"[0;0m
-	[0m[32m[1m[2m+[0m[32mcurrent_version = "[0m[32m[1m[4m1.4.3[0m[32m"[0;0m
-	[0m[1m[2m [0m[2mcommit = true[0;0m
-	[0m[1m[2m [0m[2mtag = true[0;0m
-	[0m[1m[2m [0m[2m[0;0m
-	[0m[1m[2m [0m[2m[[tool.bumpversion.files]][0;0m
-	[0m[0;0m
-[35m[pre-commit][0m
-	[2mno pre-commit hooks defined[0m
-[35m[commit][0m
-	[2m   add[0m [36m/tmp/widget/Cargo.toml[0m
-	[2m   add[0m [36m/tmp/widget/.bumpversion.toml[0m
-	[2mcommit[0m [36mBump version: 1.4.2 → 1.4.3[0m
-[35m[tag][0m
-	[2mtag = [0m[33mv1.4.3[0m
-	[2mmessage = [0m[33mBump version: 1.4.2 → 1.4.3[0m
-	[2msign = [0m[33mfalse[0m
-[35m[post-commit][0m
-	[2mno post-commit hooks defined[0m
+$ git tag
+v1.4.2
+v1.4.3

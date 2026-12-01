@@ -26,8 +26,6 @@ current_version = "0.5.0"
 commit = true
 tag = true
 
-# Hooks run as `sh -c` from the repository root and abort the bump on a non-zero
-# exit. Every BVHOOK_* variable is exported to them.
 setup_hooks = [
   'test "$BVHOOK_BRANCH_NAME" = main',
 ]
@@ -38,8 +36,6 @@ post_commit_hooks = [
   "echo released $BVHOOK_NEW_VERSION",
 ]
 
-# A pre-commit hook rewrites CHANGELOG.md, but no [[files]] entry produced it, so
-# it must be listed here to end up in the release commit.
 additional_files = ["CHANGELOG.md"]
 
 [[tool.bumpversion.files]]
@@ -102,8 +98,9 @@ example keeps its changelog rewrite in a script and passes the version as an arg
 
 ```sh {title="scripts/changelog.sh"}
 #!/usr/bin/env sh
-# Turn the "Unreleased" heading into a released one. Invoked as a pre_commit_hook,
-# so CHANGELOG.md is listed in `additional_files` to reach the release commit.
+# Turn the "Unreleased" heading into a released one.
+# It runs as a pre-commit hook, so CHANGELOG.md is listed in
+# `additional_files` to reach the release commit.
 set -eu
 sed -i.bak "s/^## Unreleased$/## $1/" CHANGELOG.md
 rm -f CHANGELOG.md.bak

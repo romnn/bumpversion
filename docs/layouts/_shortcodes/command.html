@@ -1,3 +1,0 @@
-{{- /* A one-line shell command as a row with a copy button, like the landing page's install rows. */ -}}
-{{- $command := .Get 0 -}}
-<div class="commands"><div class="command"><code>{{ $command }}</code><button type="button" class="icon-button" data-copy="{{ $command }}" aria-label="Copy the command">{{ partial "recto/icon.html" "copy" }}{{ partial "recto/icon.html" "check" }}</button></div></div>

@@ -9,7 +9,7 @@ weight: 4
 A bump can finish by committing the rewritten files and tagging the commit. Both are off by default,
 so a bare `bumpversion patch` only edits files:
 
-```toml
+```toml {title=".bumpversion.toml"}
 [tool.bumpversion]
 commit = true
 tag = true
@@ -51,7 +51,7 @@ fail, `show` included. A date in a tag name is not possible this way.
 
 A commit subject in the Conventional Commits style is a one-line change:
 
-```toml
+```toml {title=".bumpversion.toml"}
 message  = "chore(release): {current_version} → {new_version}"
 tag_name = "release/{new_version}"
 ```
@@ -70,7 +70,7 @@ configured to use. The `[tag]` block of the report shows `sign = true` or `sign 
 
 `commit_args` is appended to the `git commit` command, split like a shell command line:
 
-```toml
+```toml {title=".bumpversion.toml"}
 commit_args = "--no-verify"
 ```
 

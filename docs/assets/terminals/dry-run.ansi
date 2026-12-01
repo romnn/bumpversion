@@ -17,29 +17,7 @@ $ bumpversion --dry-run --verbose patch
 [34m [DRY-RUN] [0m	[0m[1m[2m [0m[2medition = "2024"[0;0m
 [34m [DRY-RUN] [0m	[0m[0;0m
 [34m [DRY-RUN] [0m
-[34m [DRY-RUN] [0m[35m[/tmp/widget/README.md][0m
-[34m [DRY-RUN] [0m	replacing `[31m{current_version}[0m` ([2;31m1.4.2[0m) with `[32m{new_version}[0m` ([2;32m1.4.3[0m)
-[34m [DRY-RUN] [0m
-[34m [DRY-RUN] [0m	[1mDifferences[0m ([31m[2m-[0m[31mbefore[0m|[32m[2m+[0m[32mafter[0m):[0;0m
-[34m [DRY-RUN] [0m	[31m[1m[2m-[0m[31m# widget [0m[31m[1m[4m1.4.2[0m[31m[0;0m
-[34m [DRY-RUN] [0m	[0m[32m[1m[2m+[0m[32m# widget [0m[32m[1m[4m1.4.3[0m[32m[0;0m
-[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2m[0;0m
-[34m [DRY-RUN] [0m	[0m[31m[1m[2m-[0m[31mInstall with `cargo add widget@[0m[31m[1m[4m1.4.2[0m[31m`.[0;0m
-[34m [DRY-RUN] [0m	[0m[32m[1m[2m+[0m[32mInstall with `cargo add widget@[0m[32m[1m[4m1.4.3[0m[32m`.[0;0m
-[34m [DRY-RUN] [0m	[0m[0;0m
-[34m [DRY-RUN] [0m
-[34m [DRY-RUN] [0m[35m[/tmp/widget/.bumpversion.toml][0m
-[34m [DRY-RUN] [0m	replacing `[31m{current_version}[0m` ([2;31m1.4.2[0m) with `[32m{new_version}[0m` ([2;32m1.4.3[0m)
-[34m [DRY-RUN] [0m
-[34m [DRY-RUN] [0m	[1mDifferences[0m ([31m[2m-[0m[31mbefore[0m|[32m[2m+[0m[32mafter[0m):[0;0m
-[34m [DRY-RUN] [0m	[1m[2m [0m[2m[tool.bumpversion][0;0m
-[34m [DRY-RUN] [0m	[0m[31m[1m[2m-[0m[31mcurrent_version = "[0m[31m[1m[4m1.4.2[0m[31m"[0;0m
-[34m [DRY-RUN] [0m	[0m[32m[1m[2m+[0m[32mcurrent_version = "[0m[32m[1m[4m1.4.3[0m[32m"[0;0m
-[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2mcommit = true[0;0m
-[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2mtag = true[0;0m
-[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2m[0;0m
-[34m [DRY-RUN] [0m	[0m[1m[2m [0m[2m[[tool.bumpversion.files]][0;0m
-[34m [DRY-RUN] [0m	[0m[0;0m
+...
 [34m [DRY-RUN] [0m[35m[pre-commit][0m
 [34m [DRY-RUN] [0m	[2mno pre-commit hooks defined[0m
 [34m [DRY-RUN] [0m[35m[commit][0m

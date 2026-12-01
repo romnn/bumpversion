@@ -10,7 +10,7 @@ Two commands report without changing anything. Both skip the
 [clean-tree check]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}}), so they work in a
 repository with uncommitted work.
 
-## `show-bump`
+## show-bump
 
 Prints the version that a bump of a component would produce:
 
@@ -24,13 +24,14 @@ The output is two `name=value` lines. Read a value from them with `sed`:
 
 ```bash
 set -o pipefail
-new_version=$(bumpversion show-bump minor | sed -n 's/^new_version=//p') && echo "releasing $new_version"
+new_version=$(bumpversion show-bump minor | sed -n 's/^new_version=//p')
+echo "releasing $new_version"
 ```
 
 It answers "what would this bump produce" without the report. It is the quickest way to check a
 [pre-release ladder]({{< ref "/docs/configuration/versioning.md#optional-components-and-pre-release-ladders" >}}).
 
-## `show`
+## show
 
 Prints values from the resolved configuration and the repository:
 
@@ -67,13 +68,10 @@ $ bumpversion show files
 ```
 
 A name that is not a variable is a warning, not an error. The command still exits with `0`, so a typo
-does not fail a script:
+does not fail a script. `show` prints values from its context, not configuration keys, so it finds
+no `tag_name`, which is a template you configure:
 
 {{< terminal "show-unknown" >}}
-
-> [!NOTE]
-> `show` reports the values in its context, not configuration keys. `bumpversion show tag_name` finds
-> nothing, because `tag_name` is a template you configure, not a value in the context.
 
 ## Debugging a configuration
 

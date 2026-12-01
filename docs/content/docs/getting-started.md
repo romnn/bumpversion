@@ -37,7 +37,9 @@ Prebuilt archives for Linux, macOS and Windows are also attached to each
 
 Check that the binary runs:
 
-{{< command "bumpversion --version" >}}
+```bash
+bumpversion --version
+```
 
 ## 2. Start in a Git repository
 
@@ -48,7 +50,7 @@ A bump also refuses to run while a tracked file has uncommitted changes, so comm
 Untracked files do not count. [Commits and tags]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}})
 covers the check.
 
-## 3. Write `.bumpversion.toml`
+## 3. Write .bumpversion.toml
 
 Create `.bumpversion.toml` at the repository root. This example is for a project whose version is
 in two files:
@@ -103,7 +105,8 @@ Commit the config, and tag the current version so that the repository has a rele
 ```bash
 git add .bumpversion.toml
 git commit -m "Add the bumpversion config"
-git tag v1.4.2    # skip this if v1.4.2 is already tagged
+# Skip this if v1.4.2 is already tagged
+git tag v1.4.2
 ```
 
 ## 4. See the next version
@@ -125,13 +128,16 @@ new_version=1.4.3
 Read the report from top to bottom:
 
 - Each file gets a block headed by its absolute path, here in a repository at `/tmp/widget`, with
-  the replacement and a diff.
+  the replacement and a diff. The blocks for `README.md` and `.bumpversion.toml`, left out above,
+  look the same.
 - The commit block lists the files it stages, then the message.
 - The tag block shows the tag name and message.
 
 ## 6. Make the bump
 
-{{< command "bumpversion patch" >}}
+```bash
+bumpversion patch
+```
 
 Without `--verbose`, a successful bump prints nothing. The
 [CLI reference]({{< ref "/docs/commands/cli-reference.md#verbosity" >}}) explains the levels. The

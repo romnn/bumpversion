@@ -10,12 +10,23 @@ A Rust release has two things a plain version bump misses: `Cargo.lock`, which r
 version too, and in a workspace, the version requirements between sibling crates. This page sets up
 both. `Cargo.toml` is not read as a config file yet, so the settings live in `.bumpversion.toml`.
 
-## Run it as `cargo bumpversion`
+## Run it as cargo bumpversion
 
-The `cargo-bumpversion` binary makes bumpversion a Cargo subcommand. `cargo install --locked
-bumpversion-cli` installs it next to `bumpversion`, and Homebrew has it as its own cask:
+The `cargo-bumpversion` binary makes bumpversion a Cargo subcommand. Cargo installs it next to
+`bumpversion`, and Homebrew has it as its own cask:
 
-{{< command "brew install --cask romnn/tap/cargo-bumpversion" >}}
+{{< tabs group="install" >}}
+{{< tab name="brew" label="Homebrew" >}}
+```bash
+brew install --cask romnn/tap/cargo-bumpversion
+```
+{{< /tab >}}
+{{< tab name="cargo" label="Cargo" >}}
+```bash
+cargo install --locked bumpversion-cli
+```
+{{< /tab >}}
+{{< /tabs >}}
 
 `cargo bumpversion` takes the same commands and flags, so `cargo bumpversion --dry-run --verbose
 patch` is the same as `bumpversion --dry-run --verbose patch`.
@@ -57,26 +68,7 @@ filename = "Cargo.toml"
 
 The dry run shows both lines changing in the root manifest. Its `Cargo.toml` block:
 
-```console
-$ bumpversion --dry-run --verbose patch
-...
- [DRY-RUN] [/tmp/widget/Cargo.toml]
- [DRY-RUN] 	replacing `{current_version}` (1.4.2) with `{new_version}` (1.4.3)
- [DRY-RUN] 
- [DRY-RUN] 	Differences (-before|+after):
- [DRY-RUN] 	 members = ["widget", "macros"]
- [DRY-RUN] 	 resolver = "3"
- [DRY-RUN] 	 
- [DRY-RUN] 	 [workspace.package]
- [DRY-RUN] 	-version = "1.4.2"
- [DRY-RUN] 	+version = "1.4.3"
- [DRY-RUN] 	 edition = "2024"
- [DRY-RUN] 	 
- [DRY-RUN] 	 [workspace.dependencies]
- [DRY-RUN] 	-widget-macros = { version = "1.4.2", path = "macros" }
- [DRY-RUN] 	+widget-macros = { version = "1.4.3", path = "macros" }
-...
-```
+{{< terminal "workspace" >}}
 
 After `bumpversion patch`, the release commit holds the manifest, the lockfile and the config:
 
