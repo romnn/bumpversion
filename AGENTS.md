@@ -21,12 +21,21 @@ entry. A release moves the Unreleased entries under a new `## vX.Y.Z` heading
 before the bump, which commits `CHANGELOG.md` through `.bumpversion.toml`.
 
 A patch release keeps every user working without a change on their side: the
-`bumpversion` and `cargo-bumpversion` command lines, the configuration keys in
-every supported file (`.bumpversion.toml`, `pyproject.toml`, `.bumpversion.cfg`,
-`setup.cfg`), and the public API of the `bumpversion` library crate stay as they
-were. Anything that can break one of them, or a change in behavior users have to
-adapt to, such as a new default, is a minor release and its changelog entry is
-marked **Breaking:**. Major versions are not used.
+commands and flags of `bumpversion` and `cargo-bumpversion`, and the
+configuration keys in every supported file (`.bumpversion.toml`,
+`pyproject.toml`, `.bumpversion.cfg`, `setup.cfg`), stay as they were. Anything
+that can break one of them, or a change in behavior users have to adapt to, such
+as a new default, is a minor release and its changelog entry is marked
+**Breaking:**. The `bumpversion` library crate is the CLI's internal layer and
+makes no stability promise of its own. Major versions are not used.
+
+## Design decisions
+
+`adr/` records bumpversion's lasting design decisions, one file each, with the
+reasons and the alternatives that lost. Read the ADRs that govern an area before
+changing it. A change that alters a recorded decision adds a new ADR that
+supersedes the old one and marks the old one `superseded by`; an accepted ADR's
+decision is never edited in place.
 
 ## Rust error handling in tests
 
