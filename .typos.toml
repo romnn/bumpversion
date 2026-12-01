@@ -1,5 +1,7 @@
 [files]
 ignore-files = true
+# Captured terminal sessions are bumpversion's output, not prose.
+extend-exclude = ["docs/assets/terminals/"]
 
 [default]
 extend-ignore-re = [

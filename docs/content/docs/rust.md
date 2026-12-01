@@ -57,7 +57,7 @@ filename = "Cargo.toml"
 
 The dry run shows both lines changing in the root manifest. Its `Cargo.toml` block:
 
-```text
+```console
 $ bumpversion --dry-run --verbose patch
 ...
  [DRY-RUN] [/tmp/widget/Cargo.toml]
@@ -80,7 +80,7 @@ $ bumpversion --dry-run --verbose patch
 
 After `bumpversion patch`, the release commit holds the manifest, the lockfile and the config:
 
-```text
+```console
 $ git show --stat HEAD
  .bumpversion.toml | 2 +-
  Cargo.lock        | 4 ++--

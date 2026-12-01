@@ -1,0 +1,6 @@
+$ bumpversion patch
+[1;31merror:[0m setup hook failed with exit code 1
+  cd /tmp/widget && sh -c 'echo boom >&2; false'
+
+[2mstderr:[0m
+  boom

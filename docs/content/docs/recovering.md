@@ -22,14 +22,7 @@ The examples on this page come from a repository at `/tmp/widget`.
 Setup hooks run before any file changes, so a failing one leaves no version change behind. A hook
 that writes files itself leaves those files. The error names the command and shows its output:
 
-```text
-$ bumpversion patch
-error: setup hook failed with exit code 1
-  cd /tmp/widget && sh -c 'echo boom >&2; false'
-
-stderr:
-  boom
-```
+{{< terminal "setup-hook-failed" >}}
 
 Fix the precondition that the hook checks, and run the bump again.
 
@@ -38,19 +31,11 @@ Fix the precondition that the hook checks, and run the bump again.
 Pre-commit hooks run after the files are rewritten and before the commit. When one fails, nothing is
 committed, and the rewritten files stay in the working tree:
 
-```text
-$ bumpversion patch
-error: pre-commit hook failed with exit code 1
-  cd /tmp/widget && sh -c false
-
-The version changes are still in your working tree. Either revert them and start over, or fix the issue and run:
-
-  bumpversion finalize --allow-dirty
-```
+{{< terminal "pre-commit-hook-failed" >}}
 
 `git status --short` then lists the rewritten files as modified:
 
-```text
+```console
 $ git status --short
  M .bumpversion.toml
  M Cargo.toml
@@ -66,18 +51,7 @@ Fix the hook, then [finish the release](#finishing-the-release-with-finalize) or
 missing, or when the repository's own `pre-commit` Git hook rejects the commit. The error shows git's
 command and its output:
 
-```text
-$ bumpversion patch
-error: failed to create the release commit with exit code 1
-  cd /tmp/widget && git commit -F /tmp/.tmpsakfMl/commit-message.txt
-
-stderr:
-  lint failed
-
-The version changes are still in your working tree. Either revert them and start over, or fix the issue and run:
-
-  bumpversion finalize --allow-dirty
-```
+{{< terminal "commit-failed" >}}
 
 Here the rewritten files are already staged, so `git status --short` shows `M` in the first column.
 Fix the cause, then [finish the release](#finishing-the-release-with-finalize) or
@@ -88,16 +62,7 @@ Fix the cause, then [finish the release](#finishing-the-release-with-finalize) o
 Post-commit hooks run after the commit and tag steps. A failure there aborts the run, and nothing is
 rolled back: a commit or tag this run made stays.
 
-```text
-$ bumpversion patch
-error: post-commit hook failed with exit code 2
-  cd /tmp/widget && sh -c 'sh scripts/notify.sh'
-
-stderr:
-  sh: 0: cannot open scripts/notify.sh: No such file
-
-The release commit and tag were already created. Only the hook failed.
-```
+{{< terminal "post-commit-hook-failed" >}}
 
 Fix the hook and run the failed step by hand. Do not bump again, which would make a second release.
 
@@ -119,9 +84,7 @@ It does not rewrite the files again, and it does not run the setup hooks. It hon
 `--allow-dirty` is needed because the rewritten files are not committed yet. While the config is ahead
 of the last tag, bumpversion warns about the mismatch, and the warning is expected here:
 
-```text
- WARN bumpversion::common: version 1.4.3 from config does not match last tagged version (1.4.2)
-```
+{{< terminal "finalize" >}}
 
 ## Undoing the rewrites
 
@@ -138,20 +101,12 @@ files one by one: a file that holds other unsaved edits loses them too.
 
 `finalize` stops in two cases. When the release is already tagged, there is nothing to finalize:
 
-```text
-$ bumpversion finalize --allow-dirty
-error: version 1.4.3 is already tagged
-```
+{{< terminal "finalize-tagged" >}}
 
 When the repository has no tag for the previous release, `finalize` cannot tell which version it
 follows:
 
-```text
-$ bumpversion finalize
-error: cannot finalize without a previous tagged version
-
-finalize takes the previous version from the latest tag, and the repository has none.
-```
+{{< terminal "finalize-untagged" >}}
 
 Create that tag on the commit that holds the previous release, then run `finalize` again.
 

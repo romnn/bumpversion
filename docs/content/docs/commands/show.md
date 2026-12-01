@@ -14,7 +14,7 @@ repository with uncommitted work.
 
 Prints the version that a bump of a component would produce:
 
-```text
+```console
 $ bumpversion show-bump patch
 old_version=1.4.2
 new_version=1.4.3
@@ -34,7 +34,7 @@ It answers "what would this bump produce" without the report. It is the quickest
 
 Prints values from the resolved configuration and the repository:
 
-```text
+```console
 $ bumpversion show current_version
 1.4.2
 ```
@@ -44,7 +44,7 @@ $ bumpversion show current_version
   `version=$(bumpversion show current_version | tail -n 1)`.
 - With **two or more**, the output is one `name=value` line per variable:
 
-```text
+```console
 $ bumpversion show current_version current_tag branch_name
 current_version=1.4.2
 current_tag=v1.4.2
@@ -60,7 +60,7 @@ next version.
 `show files` lists the files that the configuration resolves to, one path per line. It is the quickest
 way to check that a `glob` matches what you expected. The paths are absolute:
 
-```text
+```console
 $ bumpversion show files
 /tmp/monorepo/packages/cli/package.json
 /tmp/monorepo/packages/core/package.json
@@ -69,10 +69,7 @@ $ bumpversion show files
 A name that is not a variable is a warning, not an error. The command still exits with `0`, so a typo
 does not fail a script:
 
-```text
-$ bumpversion show tag_name
- WARN bumpversion::common: variable tag_name not found in context
-```
+{{< terminal "show-unknown" >}}
 
 > [!NOTE]
 > `show` reports the values in its context, not configuration keys. `bumpversion show tag_name` finds

@@ -1,0 +1,2 @@
+$ bumpversion show tag_name
+[33m WARN[0m [2mbumpversion::common[0m[2m:[0m variable tag_name not found in context

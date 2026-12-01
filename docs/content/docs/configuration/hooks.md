@@ -48,47 +48,7 @@ filename = "src/version.rs"
 
 The dry run shows every hook it would run, in order:
 
-```text
-$ bumpversion --dry-run --verbose bump minor
- [DRY-RUN] [current version]
- [DRY-RUN] 	0.5.0
- [DRY-RUN] [setup]
- [DRY-RUN] 	running test "$BVHOOK_BRANCH_NAME" = main
- [DRY-RUN] [new version]
- [DRY-RUN] 	0.6.0
- [DRY-RUN] 
- [DRY-RUN] [/tmp/widget/src/version.rs]
- [DRY-RUN] 	replacing `{current_version}` (0.5.0) with `{new_version}` (0.6.0)
- [DRY-RUN] 
- [DRY-RUN] 	Differences (-before|+after):
- [DRY-RUN] 	-pub const VERSION: &str = "0.5.0";
- [DRY-RUN] 	+pub const VERSION: &str = "0.6.0";
- [DRY-RUN] 
- [DRY-RUN] [/tmp/widget/.bumpversion.toml]
- [DRY-RUN] 	replacing `{current_version}` (0.5.0) with `{new_version}` (0.6.0)
- [DRY-RUN] 
- [DRY-RUN] 	Differences (-before|+after):
- [DRY-RUN] 	 [tool.bumpversion]
- [DRY-RUN] 	-current_version = "0.5.0"
- [DRY-RUN] 	+current_version = "0.6.0"
- [DRY-RUN] 	 commit = true
- [DRY-RUN] 	 tag = true
- [DRY-RUN] 	 
- [DRY-RUN] 	 # Hooks run as `sh -c` from the repository root and abort the bump on a non-zero
- [DRY-RUN] [pre-commit]
- [DRY-RUN] 	running sh scripts/changelog.sh $BVHOOK_NEW_VERSION
- [DRY-RUN] [commit]
- [DRY-RUN] 	   add /tmp/widget/src/version.rs
- [DRY-RUN] 	   add /tmp/widget/.bumpversion.toml
- [DRY-RUN] 	   add /tmp/widget/CHANGELOG.md
- [DRY-RUN] 	commit Bump version: 0.5.0 → 0.6.0
- [DRY-RUN] [tag]
- [DRY-RUN] 	tag = v0.6.0
- [DRY-RUN] 	message = Bump version: 0.5.0 → 0.6.0
- [DRY-RUN] 	sign = false
- [DRY-RUN] [post-commit]
- [DRY-RUN] 	running echo released $BVHOOK_NEW_VERSION
-```
+{{< terminal "hooks" >}}
 
 ## What each hook is for
 

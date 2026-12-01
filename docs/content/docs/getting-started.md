@@ -110,7 +110,7 @@ git tag v1.4.2    # skip this if v1.4.2 is already tagged
 
 `show-bump` prints the version a bump would produce. It writes nothing:
 
-```text
+```console
 $ bumpversion show-bump patch
 old_version=1.4.2
 new_version=1.4.3
@@ -120,60 +120,7 @@ new_version=1.4.3
 
 `--dry-run` writes nothing, and `--verbose` prints every change the bump would make:
 
-```text
-$ bumpversion --dry-run --verbose patch
- [DRY-RUN] [current version]
- [DRY-RUN] 	1.4.2
- [DRY-RUN] [setup]
- [DRY-RUN] 	no setup hooks defined
- [DRY-RUN] [new version]
- [DRY-RUN] 	1.4.3
- [DRY-RUN] 
- [DRY-RUN] [/tmp/widget/Cargo.toml]
- [DRY-RUN] 	replacing `{current_version}` (1.4.2) with `{new_version}` (1.4.3)
- [DRY-RUN] 
- [DRY-RUN] 	Differences (-before|+after):
- [DRY-RUN] 	 [package]
- [DRY-RUN] 	 name = "widget"
- [DRY-RUN] 	-version = "1.4.2"
- [DRY-RUN] 	+version = "1.4.3"
- [DRY-RUN] 	 edition = "2024"
- [DRY-RUN] 
- [DRY-RUN] [/tmp/widget/README.md]
- [DRY-RUN] 	replacing `{current_version}` (1.4.2) with `{new_version}` (1.4.3)
- [DRY-RUN] 
- [DRY-RUN] 	Differences (-before|+after):
- [DRY-RUN] 	-# widget 1.4.2
- [DRY-RUN] 	+# widget 1.4.3
- [DRY-RUN] 	 
- [DRY-RUN] 	-Install with `cargo add widget@1.4.2`.
- [DRY-RUN] 	+Install with `cargo add widget@1.4.3`.
- [DRY-RUN] 
- [DRY-RUN] [/tmp/widget/.bumpversion.toml]
- [DRY-RUN] 	replacing `{current_version}` (1.4.2) with `{new_version}` (1.4.3)
- [DRY-RUN] 
- [DRY-RUN] 	Differences (-before|+after):
- [DRY-RUN] 	 [tool.bumpversion]
- [DRY-RUN] 	-current_version = "1.4.2"
- [DRY-RUN] 	+current_version = "1.4.3"
- [DRY-RUN] 	 commit = true
- [DRY-RUN] 	 tag = true
- [DRY-RUN] 	 
- [DRY-RUN] 	 [[tool.bumpversion.files]]
- [DRY-RUN] [pre-commit]
- [DRY-RUN] 	no pre-commit hooks defined
- [DRY-RUN] [commit]
- [DRY-RUN] 	   add /tmp/widget/Cargo.toml
- [DRY-RUN] 	   add /tmp/widget/README.md
- [DRY-RUN] 	   add /tmp/widget/.bumpversion.toml
- [DRY-RUN] 	commit Bump version: 1.4.2 → 1.4.3
- [DRY-RUN] [tag]
- [DRY-RUN] 	tag = v1.4.3
- [DRY-RUN] 	message = Bump version: 1.4.2 → 1.4.3
- [DRY-RUN] 	sign = false
- [DRY-RUN] [post-commit]
- [DRY-RUN] 	no post-commit hooks defined
-```
+{{< terminal "dry-run" >}}
 
 Read the report from top to bottom:
 
@@ -190,7 +137,7 @@ Without `--verbose`, a successful bump prints nothing. The
 [CLI reference]({{< ref "/docs/commands/cli-reference.md#verbosity" >}}) explains the levels. The
 files are rewritten, then committed and tagged:
 
-```text
+```console
 $ git log -1 --format=%s
 Bump version: 1.4.2 → 1.4.3
 $ git tag --list
@@ -200,7 +147,7 @@ v1.4.3
 
 `show` reads the new version back from the config file:
 
-```text
+```console
 $ bumpversion show current_version
 1.4.3
 ```

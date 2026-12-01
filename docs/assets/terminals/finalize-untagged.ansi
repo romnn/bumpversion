@@ -1,0 +1,4 @@
+$ bumpversion finalize
+[1;31merror:[0m cannot finalize without a previous tagged version
+
+finalize takes the previous version from the latest tag, and the repository has none.

@@ -1,0 +1,5 @@
+$ bumpversion patch
+[1;31merror:[0m io error for /tmp/widget/README.md
+
+[2mCaused by:[0m
+  No such file or directory (os error 2)

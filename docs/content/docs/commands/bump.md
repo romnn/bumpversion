@@ -49,7 +49,7 @@ report of a dry run for a small project.
 `-v` prints the report, and `-vv` adds the components under each version. That is the fastest way
 to see why a bump produced the number it did. The report begins:
 
-```text
+```console
 $ bumpversion --dry-run -vv patch
  [DRY-RUN] [current version]
  [DRY-RUN] 	1.4.2

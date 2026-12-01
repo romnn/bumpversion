@@ -1,0 +1,2 @@
+$ bumpversion finalize --allow-dirty
+[33m WARN[0m [2mbumpversion::common[0m[2m:[0m version 1.4.3 from config does not match last tagged version (1.4.2)

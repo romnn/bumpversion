@@ -26,7 +26,7 @@ of component names. A group called `release` in `parse` makes `bumpversion bump 
 A bump increments one component and resets every component below it, where "below" means later in the
 `parse` pattern. That is why a major bump takes `1.4.2` to `2.0.0`, not to `2.4.2`:
 
-```text
+```console
 $ bumpversion show-bump major
 old_version=1.4.2
 new_version=2.0.0
@@ -63,7 +63,7 @@ The labelled pattern writes `1.2.0-alpha.1`. Once `pre_label` reaches `final`, i
 
 Each bump below moves the ladder in a different way:
 
-```text
+```console
 $ bumpversion show-bump pre_n
 old_version=1.2.0-alpha.1
 new_version=1.2.0-alpha.2
@@ -104,7 +104,7 @@ first_value = "1"
 The last stage is `rc`. Bumping `pre_label` once more moves it to `final`, its optional value, so
 the labelled pattern no longer applies and the release is a plain version:
 
-```text
+```console
 $ bumpversion show-bump pre_label
 old_version=1.2.0-rc.2
 new_version=1.2.0
@@ -140,7 +140,7 @@ first_value = "final"
 
 With that setting, the same patch bump gives `1.2.1`:
 
-```text
+```console
 $ bumpversion show-bump patch
 old_version=1.2.0-alpha.1
 new_version=1.2.1

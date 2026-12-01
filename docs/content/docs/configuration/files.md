@@ -99,13 +99,7 @@ The same file can be named by more than one entry. Each entry's changes are appl
 
 A configured file that does not exist fails the run:
 
-```text
-$ bumpversion patch
-error: io error for /tmp/widget/README.md
-
-Caused by:
-  No such file or directory (os error 2)
-```
+{{< terminal "missing-file" >}}
 
 A configured file that no longer contains the current version is left as it is. Its block in the
 [verbose report]({{< ref "/docs/commands/bump.md" >}}) says `no changes`, and the run goes on. The commit then holds the files that changed and anything else already staged, so check the report when a release touches fewer files than you expected.

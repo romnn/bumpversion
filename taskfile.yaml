@@ -102,6 +102,13 @@ tasks:
     cmds:
       - cargo +nightly watchdoc --all-features {{.CLI_ARGS}}
 
+  # The pages show these captures with recto's `terminal` shortcode. Run it after a change to
+  # bumpversion's output or to docs/examples/, and commit the result.
+  docs:terminals:
+    desc: "capture bumpversion's colored output for the documentation site into docs/assets/terminals"
+    cmds:
+      - bash scripts/terminals.sh
+
   # Hugo leaves code blocks plain; illumine highlights them in the built pages.
   # Both steps work on the same directory, so the task takes no Hugo arguments that could move
   # Hugo's output; a deployment sets the site's address with `task docs:build BASE_URL=…`.
