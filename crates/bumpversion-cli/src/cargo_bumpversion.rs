@@ -15,6 +15,11 @@ use clap::Parser;
 use std::ffi::{OsStr, OsString};
 use std::process::ExitCode;
 
+// musl's own allocator serializes every allocation and holds on to freed memory.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// The subcommand name cargo injects, derived from this binary's own name so it
 /// stays correct if the binary is renamed.
 fn cargo_subcommand_name() -> &'static str {

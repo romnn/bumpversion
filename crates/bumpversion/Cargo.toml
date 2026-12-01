@@ -1,13 +1,13 @@
 [package]
 name = "bumpversion"
-license-file = "../../LICENSE"
-readme = "../../README.md"
 documentation = "https://docs.rs/bumpversion"
 publish = true
 
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license-file.workspace = true
+readme.workspace = true
 description.workspace = true
 homepage.workspace = true
 repository.workspace = true

@@ -10,6 +10,24 @@ Project-specific instructions for coding agents working on `bumpversion`.
 - `crates/bumpversion-cli` — the `bumpversion` and `cargo-bumpversion` binaries.
   Argument parsing lives in `options.rs`, shared setup in `common.rs`.
 
+## Changelog and versioning
+
+A pull request with a user-facing change (a new feature, a fix users can
+notice, a behavior or breaking change) adds one bullet under `## Unreleased` in
+`CHANGELOG.md`: a bold one-line statement, optionally followed by one short
+sentence naming the config key, flag or command. Lead a breaking change with
+`**Breaking:**`. CI, tooling, tests, refactors and dependency bumps get no
+entry. A release moves the Unreleased entries under a new `## vX.Y.Z` heading
+before the bump, which commits `CHANGELOG.md` through `.bumpversion.toml`.
+
+A patch release keeps every user working without a change on their side: the
+`bumpversion` and `cargo-bumpversion` command lines, the configuration keys in
+every supported file (`.bumpversion.toml`, `pyproject.toml`, `.bumpversion.cfg`,
+`setup.cfg`), and the public API of the `bumpversion` library crate stay as they
+were. Anything that can break one of them, or a change in behavior users have to
+adapt to, such as a new default, is a minor release and its changelog entry is
+marked **Breaking:**. Major versions are not used.
+
 ## Rust error handling in tests
 
 Do not scatter imports from `color_eyre::eyre::*` throughout test code. Import
