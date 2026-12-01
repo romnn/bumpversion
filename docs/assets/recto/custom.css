@@ -1,5 +1,5 @@
-/* The landing page: the title and lead, the install commands as rows, and a release beside its
-   config, all in one column as wide as the text below it. */
+/* The landing page: the title and lead, the install commands as rows, and a release, all in one
+   column as wide as the text below it. */
 .intro {
     max-width: var(--measure);
 }
@@ -9,14 +9,14 @@
 }
 
 .intro__title {
-    margin: 0 0 0.6rem;
-    font-size: 3.4rem;
+    margin: 0 0 0.5rem;
+    font-size: 3rem;
     font-weight: 700;
     line-height: 1.15;
     letter-spacing: -0.035em;
 }
 
-/* Neither sentence ends on a lone word. */
+/* Where the lead or the note wraps, neither ends on a lone word. */
 .intro__lead,
 .intro__note {
     text-wrap: pretty;
@@ -24,33 +24,54 @@
 
 .intro__lead {
     margin: 0 0 0.4rem;
-    font-size: 1.2rem;
+    font-size: 1.25rem;
     line-height: 1.55;
 }
 
 .intro__note {
-    margin: 0 0 1.5rem;
+    margin: 0 0 1.75rem;
     color: var(--muted);
 }
 
-/* A release beside the config that drives it: the config on the left, the terminal on the right,
-   and on a phone one above the other. */
-.intro__run {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: 1rem;
-    margin: 0 0 3.6rem;
+/* Commands on the landing page, the release first, are dark windows in both themes, on the
+   background of the terminal theme their colors come from, GitHub Dark High Contrast; the config
+   keeps the theme's file block.
+   The shadow lifts a window off a light page and the light edge off a dark one; each is all but
+   invisible on the other. */
+.intro .code--terminal {
+    --code-background: #0a0c10;
+    color-scheme: dark;
+    border: 1px solid rgb(255 255 255 / 0.24);
+    border-radius: 10px;
+    box-shadow:
+        0 1px 2px rgb(0 0 0 / 0.08),
+        0 12px 32px -8px rgb(0 0 0 / 0.25);
+    line-height: 1.65;
 }
 
-/* Both panels run to the height of the taller one. */
-.intro__run .code {
-    height: 100%;
-    margin: 0;
-    font-size: 0.78rem;
-    line-height: 1.5;
+.intro .code--terminal .code__header {
+    border-bottom-color: rgb(255 255 255 / 0.14);
+    border-radius: 10px 10px 0 0;
+    background: #1c2330;
 }
 
-/* Command rows: a copy button at the end, the command in mono, and a label where there is one. */
+.intro .code--terminal pre {
+    padding: 1rem 1.25rem 1.25rem;
+}
+
+.intro .prose h2 {
+    margin-top: 2.75rem;
+}
+
+/* A session wraps long lines as a terminal does, so the hint bumpversion prints after an error
+   reads in full.
+   No session marks lines, which a wrapped line would shift. */
+.code[data-lang="console"] pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Install rows: how a command installs, the command in mono, and a copy button. */
 .commands {
     margin: 1rem 0;
     border-top: 1px solid var(--gray-200);
@@ -58,15 +79,11 @@
 
 .command {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: 6.5rem minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.75rem;
     min-height: 2.6rem;
     border-bottom: 1px solid var(--gray-200);
-}
-
-.commands--labeled .command {
-    grid-template-columns: 6.5rem minmax(0, 1fr) auto;
 }
 
 .command__via {
@@ -93,16 +110,26 @@
 
 @media (max-width: 40rem) {
     .intro__title {
-        font-size: 2.2rem;
+        font-size: 2.25rem;
     }
 
     .intro__lead {
-        font-size: 1.05rem;
+        font-size: 1.1rem;
     }
 
-    /* On a phone a labeled row has two lines: the label, then the command beside its copy button,
-       set small enough to fit. */
-    .commands--labeled .command {
+    /* The release's lines fit a phone's width. */
+    .intro .code--terminal {
+        border-radius: 8px;
+        font-size: 0.75rem;
+    }
+
+    .intro .code--terminal pre {
+        padding: 0.875rem;
+    }
+
+    /* On a phone a row has two lines: the label, then the command beside its copy button, set small
+       enough to fit. */
+    .command {
         grid-template-columns: minmax(0, 1fr) auto;
         grid-template-areas:
             "via via"
@@ -116,19 +143,11 @@
     }
 
     .command code {
-        font-size: 0.8125rem;
-    }
-
-    .commands--labeled .command code {
         grid-area: code;
         font-size: 0.74rem;
     }
 
-    .commands--labeled .icon-button {
+    .command .icon-button {
         grid-area: copy;
-    }
-
-    .intro__run {
-        grid-template-columns: minmax(0, 1fr);
     }
 }

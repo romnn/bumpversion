@@ -1,6 +1,5 @@
-{{- /* bumpversion's landing page: what it is, how to install it, and a real release next to the
-       config that drives it, in place of the theme's default hero. The text, the config and the
-       output come from content/_index.md. */ -}}
+{{- /* bumpversion's landing page: what it is and how to install it, in place of the theme's default
+       hero, then content/_index.md, which opens with a real release. */ -}}
 {{- define "main" }}
 <div class="landing intro">
     {{- with .Params.intro }}
@@ -8,7 +7,7 @@
         <h1 class="intro__title">{{ $.Title }}</h1>
         <p class="intro__lead">{{ $.RenderString .lead }}</p>
         <p class="intro__note">{{ .note }}</p>
-        <div class="commands commands--labeled intro__install">
+        <div class="commands">
             {{- range .install }}
             <div class="command">
                 <span class="command__via">{{ .via }}</span>
@@ -18,13 +17,6 @@
             {{- end }}
         </div>
     </header>
-    {{- with .run }}
-    <figure class="intro__run">
-        <div class="intro__config prose">{{ $.RenderString (printf "```toml {title=\".bumpversion.toml\"}\n%s```" .config) }}</div>
-        {{- /* A text block, so it turns into a colored `console` block once illumine has one. */}}
-        <div class="intro__output prose">{{ $.RenderString (printf "```text {title=\"Terminal\"}\n%s```" .output) }}</div>
-    </figure>
-    {{- end }}
     {{- end }}
     <div class="prose">{{ .Content }}</div>
 </div>
