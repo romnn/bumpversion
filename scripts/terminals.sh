@@ -27,8 +27,25 @@ work="$scratch/widget"
 
 # bumpversion writes the commit message to a file in the temporary directory.
 export TMPDIR="$scratch"
+# Nothing in the caller's environment changes a capture: no log filter, no BUMPVERSION_* flag and no
+# translated message.
+unset RUST_LOG "${!BUMPVERSION_@}"
+export LC_ALL=C
 # `--color always` colors bumpversion's own output, and CLICOLOR_FORCE the diffs in its report.
 export BUMPVERSION_COLOR=always CLICOLOR_FORCE=1
+
+# Git takes the author from the caller's own config, so that config stays, but every setting that
+# shapes a capture is fixed here, above any config file: color as in a terminal, `git log` without
+# branch and tag names, tags in name order, the repository's own hooks and no signing.
+git_settings=(
+  color.ui=always color.diff=always color.grep=always
+  log.decorate=no log.showSignature=false grep.lineNumber=false tag.sort=refname
+  core.hooksPath=.git/hooks commit.gpgSign=false tag.gpgSign=false
+)
+export GIT_CONFIG_COUNT=${#git_settings[@]}
+for i in "${!git_settings[@]}"; do
+  export "GIT_CONFIG_KEY_$i=${git_settings[i]%%=*}" "GIT_CONFIG_VALUE_$i=${git_settings[i]#*=}"
+done
 
 # Make $work a fresh repository from docs/examples/<example>, committed and tagged at its version.
 # Any further arguments are lines added to the top of its [tool.bumpversion] table.
@@ -43,11 +60,6 @@ setup() {
     mv "$config.new" "$config"
   fi
   git -C "$work" init -q -b main
-  # A session's git output does not depend on the global config: it is in color, as in a terminal,
-  # and `git log` leaves out branch and tag names, which `git tag` shows.
-  git -C "$work" config color.ui always
-  git -C "$work" config color.diff always
-  git -C "$work" config log.decorate no
   git -C "$work" add -A
   git -C "$work" commit -qm "Initial commit"
   git -C "$work" tag "v$(cd "$work" && bumpversion show current_version)"
@@ -55,7 +67,7 @@ setup() {
 
 # `git log --oneline` starts each line with the commit's hash in yellow.
 # The hash depends on the author and the time, so the capture pins it.
-yellow=$'\e[33m'
+esc=$'\e'
 
 # Run each command in $work and write the commands and their output to $out/<name>.ansi, with a
 # blank line between one command's output and the next command.
@@ -69,19 +81,21 @@ capture() {
     separator=$'\n'
     (cd "$work" && bash -c "$command" 2>&1) || true
   done | sed -e "s|$work|/tmp/widget|g" -e "s|$scratch/\.tmp[[:alnum:]]*/|/tmp/.tmpXXXXXX/|g" \
-    -e "s|^$yellow[0-9a-f]\{7,\}|${yellow}4f1c2ab|" >"$out/$name.ansi"
+    -e "s|^${esc}\[33m[0-9a-f]\{7,\}|${esc}[33m4f1c2ab|" >"$out/$name.ansi"
   echo "wrote $out/$name.ansi"
 }
 
 # Cut a capture down to the part its page explains: replace its lines from the first one containing
 # <from> up to, but not including, the next one containing <to> with "...".
 # Without <to>, the cut runs to the end.
+# It fails when no line contains <from>, so a changed report cannot reach a page uncut.
 elide() {
   local file="$out/$1.ansi"
   awk -v from="$2" -v to="${3:-}" '
     !cut && !done && index($0, from) { cut = 1; print "..."; next }
     cut && to != "" && index($0, to) { cut = 0; done = 1 }
     !cut { print }
+    END { if (!cut && !done) exit 1 }
   ' "$file" >"$file.new"
   mv "$file.new" "$file"
 }
@@ -138,7 +152,7 @@ printf '#!/bin/sh\necho lint failed >&2\nexit 1\n' >"$work/.git/hooks/pre-commit
 chmod +x "$work/.git/hooks/pre-commit"
 capture commit-failed "bumpversion patch"
 
-setup simple 'post_commit_hooks = ["sh scripts/notify.sh"]'
+setup simple 'post_commit_hooks = ["echo cannot reach the release webhook >&2; exit 1"]'
 capture post-commit-hook-failed "bumpversion patch"
 
 # Finishing the release with finalize, after the files were rewritten but not committed, then

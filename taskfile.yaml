@@ -102,8 +102,8 @@ tasks:
     cmds:
       - cargo +nightly watchdoc --all-features {{.CLI_ARGS}}
 
-  # The pages show these captures with recto's `terminal` shortcode. Run it after a change to
-  # bumpversion's output or to docs/examples/, and commit the result.
+  # The pages show these captures with recto's `terminal` shortcode.
+  # Run it after a change to bumpversion's output or to docs/examples/, and commit the result.
   docs:terminals:
     desc: "capture bumpversion's colored output for the documentation site into docs/assets/terminals"
     cmds:
