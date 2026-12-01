@@ -1,5 +1,5 @@
-/* The landing page: the title and lead, the install commands as rows, and a release, all in one
-   column as wide as the text below it. */
+/* The landing page: the title and lead and the install commands as rows, in one column as wide as
+   the text below them. */
 .intro {
     max-width: var(--measure);
 }
@@ -33,42 +33,8 @@
     color: var(--muted);
 }
 
-/* Commands on the landing page, the release first, are dark windows in both themes, on the
-   background of the terminal theme their colors come from, GitHub Dark High Contrast; the config
-   keeps the theme's file block.
-   The shadow lifts a window off a light page and the light edge off a dark one; each is all but
-   invisible on the other. */
-.intro .code--terminal {
-    --code-background: #0a0c10;
-    color-scheme: dark;
-    border: 1px solid rgb(255 255 255 / 0.24);
-    border-radius: 10px;
-    box-shadow:
-        0 1px 2px rgb(0 0 0 / 0.08),
-        0 12px 32px -8px rgb(0 0 0 / 0.25);
-    line-height: 1.65;
-}
-
-.intro .code--terminal .code__header {
-    border-bottom-color: rgb(255 255 255 / 0.14);
-    border-radius: 10px 10px 0 0;
-    background: #1c2330;
-}
-
-.intro .code--terminal pre {
-    padding: 1rem 1.25rem 1.25rem;
-}
-
 .intro .prose h2 {
     margin-top: 2.75rem;
-}
-
-/* A session wraps long lines as a terminal does, so the hint bumpversion prints after an error
-   reads in full.
-   No session marks lines, which a wrapped line would shift. */
-.code[data-lang="console"] pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
 }
 
 /* Install rows: how a command installs, the command in mono, and a copy button. */
@@ -115,16 +81,6 @@
 
     .intro__lead {
         font-size: 1.1rem;
-    }
-
-    /* The release's lines fit a phone's width. */
-    .intro .code--terminal {
-        border-radius: 8px;
-        font-size: 0.75rem;
-    }
-
-    .intro .code--terminal pre {
-        padding: 0.875rem;
     }
 
     /* On a phone a row has two lines: the label, then the command beside its copy button, set small
