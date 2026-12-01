@@ -11,7 +11,7 @@ the repository rather than on one person's machine.
 
 ## Manual release workflow
 
-The workflow installs bumpversion with [mise](https://mise.jdx.dev), from the repository's
+The workflow installs `bumpversion` with [mise](https://mise.jdx.dev), from the repository's
 `mise.toml`, next to the rest of the toolchain:
 
 ```toml {title="mise.toml"}
@@ -67,9 +67,9 @@ jobs:
 
 Three details matter:
 
-- **`fetch-depth: 0`.** A shallow clone has no tags. Without them, bumpversion cannot see the last
-  release: `current_tag` comes out empty, `distance_to_latest_tag` comes out as `0`, and the warning
-  about a config that disagrees with the last tag never appears.
+- **`fetch-depth: 0`.** A shallow clone has no tags. Without them, `bumpversion` cannot see the
+  last release: `current_tag` comes out empty, `distance_to_latest_tag` comes out as `0`, and the
+  warning about a config that disagrees with the last tag never appears.
 - **A Git author must be configured.** A fresh runner has none, and the commit step fails without one.
 - **The push uses a token of its own.** `actions/checkout` stores the `token` it is given for later
   `git push` calls. With the default `GITHUB_TOKEN`, the pushed tag would not start the
@@ -104,8 +104,8 @@ A dry run in a pull request checks that the config still matches the repository:
 
 `--allow-dirty` keeps the check from depending on a clean tree, and `--dry-run` writes nothing either
 way. The job fails when a configured `filename` is missing. A `glob` that matches nothing passes. A file that no longer contains the version does
-not fail the job, because bumpversion leaves it unchanged. Its block in the log says `no changes`, so
-compare the log with the files you expect to change.
+not fail the job, because `bumpversion` leaves it unchanged. Its block in the log says `no changes`,
+so compare the log with the files you expect to change.
 
 ## Version from the release commit
 

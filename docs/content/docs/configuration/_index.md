@@ -7,8 +7,8 @@ collapsed: true
 
 # Configuration
 
-Everything bumpversion does comes from one config file. The smallest one names the current version
-and the files that hold it:
+Everything `bumpversion` does comes from one config file. The smallest one names the current
+version and the files that hold it:
 
 ```toml {title=".bumpversion.toml"}
 [tool.bumpversion]

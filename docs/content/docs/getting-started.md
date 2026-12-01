@@ -10,9 +10,15 @@ aliases:
 
 # Getting started
 
-This takes a project from installing bumpversion to its first bump: a config file, a preview of
-every change, and the bump itself, which commits and tags the result. It assumes a Git repository in
-which the version appears in a few files.
+This takes a project from installing `bumpversion` to its first bump: a config file, a preview of
+every change, and the bump itself, which commits and tags the result.
+
+Before you start, you need:
+
+- a Git repository in which the version appears in a few files;
+- no uncommitted changes to tracked files, since a bump refuses to run with them. Untracked files do
+  not count, as [Commits and tags]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}})
+  explains.
 
 ## 1. Install bumpversion
 
@@ -21,12 +27,12 @@ longer.
 
 {{< tabs group="install" >}}
 {{< tab name="brew" label="Homebrew" >}}
-```bash
+```sh
 brew install --cask romnn/tap/bumpversion
 ```
 {{< /tab >}}
 {{< tab name="cargo" label="Cargo" >}}
-```bash
+```sh
 cargo install --locked bumpversion-cli
 ```
 {{< /tab >}}
@@ -35,25 +41,16 @@ cargo install --locked bumpversion-cli
 Prebuilt archives for Linux, macOS and Windows are also attached to each
 [GitHub release](https://github.com/romnn/bumpversion/releases).
 
-Check that the binary runs:
+Check that the binary runs. It prints its version:
 
-```bash
+```sh
 bumpversion --version
 ```
 
-## 2. Start in a Git repository
-
-bumpversion runs `git` for every command, so run it inside a repository. Outside one, even `show`
-fails with a git error.
-
-A bump also refuses to run while a tracked file has uncommitted changes, so commit your work first.
-Untracked files do not count. [Commits and tags]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}})
-covers the check.
-
-## 3. Write .bumpversion.toml
+## 2. Write .bumpversion.toml
 
 Create `.bumpversion.toml` at the repository root. This example is for a project whose version is
-in two files:
+in two files it already has:
 
 ```toml {title="Cargo.toml"}
 [package]
@@ -91,22 +88,24 @@ Each part of it does one job:
 - `commit = true` commits the changed files, and `tag = true` tags the commit. Both default to
   `false`, so a bump without them only edits files.
 
-The config file is not listed because bumpversion always rewrites its `current_version` and commits
-it with the release. That is also why it has to be committed before the first bump: git cannot
-stage a file it does not track, and the bump fails at that step.
+The config file is not listed because `bumpversion` always rewrites its `current_version` and
+commits it with the release. That is also why it has to be committed before the first bump: git
+cannot stage a file it does not track, and the bump fails at that step.
 
 > [!TIP]
 > In a Rust project, `Cargo.lock` also records the crate's version, and a workspace has version
 > requirements between its crates. [Rust projects]({{< ref "/docs/rust.md" >}}) keeps both in the
 > release commit.
 
-Commit the config, and tag the current version so that the repository has a release to bump from:
+## 3. Commit and tag the starting version
 
-```bash
-git add .bumpversion.toml
-git commit -m "Add the bumpversion config"
-# Skip this if v1.4.2 is already tagged
-git tag v1.4.2
+Commit the config, and tag the current version so that the repository has a release to bump from.
+Skip the tag if `v1.4.2` already exists:
+
+```console
+$ git add .bumpversion.toml
+$ git commit -m "Add the bumpversion config"
+$ git tag v1.4.2
 ```
 
 ## 4. See the next version
@@ -121,21 +120,20 @@ new_version=1.4.3
 
 ## 5. Preview the bump
 
-`--dry-run` writes nothing, and `--verbose` prints every change the bump would make:
-
-{{< terminal "dry-run" >}}
-
-Read the report from top to bottom:
+`--dry-run` writes nothing, and `--verbose` prints every change the bump would make. Read the
+report from top to bottom:
 
 - Each file gets a block headed by its absolute path, here in a repository at `/tmp/widget`, with
-  the replacement and a diff. The blocks for `README.md` and `.bumpversion.toml`, left out above,
+  the replacement and a diff. The blocks for `README.md` and `.bumpversion.toml`, left out below,
   look the same.
 - The commit block lists the files it stages, then the message.
 - The tag block shows the tag name and message.
 
+{{< terminal "dry-run" >}}
+
 ## 6. Make the bump
 
-```bash
+```sh
 bumpversion patch
 ```
 

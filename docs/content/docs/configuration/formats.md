@@ -6,8 +6,8 @@ weight: 1
 
 # Config file formats
 
-bumpversion reads its configuration from the directory it runs in, or from the directory given with
-`--dir`. It tries four file names, in this order:
+`bumpversion` reads its configuration from the directory it runs in, or from the directory given
+with `--dir`. It tries four file names, in this order:
 
 | # | File | Section |
 | --- | --- | --- |
@@ -38,8 +38,8 @@ and the search goes on. If no file has a usable section, the run fails with
 - `pyproject.toml` and `setup.cfg` are read in their own layouts;
 - any other name is read as TOML, with a `[tool.bumpversion]` table.
 
-A path that does not exist fails with `config file <path> does not exist`. A file with no bumpversion
-section fails with `no bumpversion configuration found in <path>`.
+A path that does not exist fails with `config file <path> does not exist`. A file with no
+`bumpversion` section fails with `no bumpversion configuration found in <path>`.
 
 ## TOML
 

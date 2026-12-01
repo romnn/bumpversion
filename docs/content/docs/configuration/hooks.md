@@ -50,7 +50,7 @@ The dry run shows every hook it would run, in order:
 
 **`setup_hooks`** are preconditions. They run before any file is written, so a failure costs nothing.
 The example refuses to release from any branch but `main`. A check that the tree is clean is not
-needed, since bumpversion makes that one itself.
+needed, since `bumpversion` makes that one itself.
 
 **`pre_commit_hooks`** regenerate files from the new version so that they land in the same commit,
 such as a changelog heading, or a [`Cargo.lock`]({{< ref "/docs/rust.md#keeping-cargolock-in-the-release-commit" >}})
@@ -66,7 +66,7 @@ starting a build. A failure aborts the run, but it cannot undo the commit and th
 
 ## Environment
 
-Hooks inherit the environment of bumpversion, plus these `BVHOOK_*` variables:
+Hooks inherit the environment of `bumpversion`, plus these `BVHOOK_*` variables:
 
 | Variable | Value |
 | --- | --- |

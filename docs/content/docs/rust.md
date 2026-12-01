@@ -12,17 +12,17 @@ both. `Cargo.toml` is not read as a config file yet, so the settings live in `.b
 
 ## Run it as cargo bumpversion
 
-The `cargo-bumpversion` binary makes bumpversion a Cargo subcommand. Cargo installs it next to
+The `cargo-bumpversion` binary makes `bumpversion` a Cargo subcommand. Cargo installs it next to
 `bumpversion`, and Homebrew has it as its own cask:
 
 {{< tabs group="install" >}}
 {{< tab name="brew" label="Homebrew" >}}
-```bash
+```sh
 brew install --cask romnn/tap/cargo-bumpversion
 ```
 {{< /tab >}}
 {{< tab name="cargo" label="Cargo" >}}
-```bash
+```sh
 cargo install --locked bumpversion-cli
 ```
 {{< /tab >}}

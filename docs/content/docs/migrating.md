@@ -6,7 +6,7 @@ weight: 7
 
 # Moving from bump-my-version
 
-bumpversion reads the config files that bump-my-version and bump2version use, in place, so most
+`bumpversion` reads the config files that bump-my-version and bump2version use, in place, so most
 projects switch by installing it and running the same commands. This page shows how to check a
 project before its first release, and lists the settings that do not work yet.
 
@@ -20,15 +20,15 @@ Run these in the repository, in order. None of them writes anything:
 3. `bumpversion --dry-run --verbose patch` prints each file's diff, the commit and the tag.
 
 The config is read from the first of `.bumpversion.toml`, `.bumpversion.cfg`, `pyproject.toml` and
-`setup.cfg` that has a bumpversion section, and only from that one. A project that kept settings in
-two of them sees only the first. [Config file formats]({{< ref "/docs/configuration/formats.md" >}})
-has the order and both layouts.
+`setup.cfg` that has a `bumpversion` section, and only from that one. A project that kept settings
+in two of them sees only the first.
+[Config file formats]({{< ref "/docs/configuration/formats.md" >}}) has the order and both layouts.
 
 ## Commands
 
 `bump-my-version bump patch` becomes `bumpversion bump patch`, or the shorthand `bumpversion patch`.
 `show` and `show-bump` work as before. `replace` and `sample-config` do not exist: use `--dry-run` to
-preview, and write the config by hand from [Getting started]({{< ref "/docs/getting-started.md#3-write-bumpversiontoml" >}}).
+preview, and write the config by hand from [Getting started]({{< ref "/docs/getting-started.md#2-write-bumpversiontoml" >}}).
 
 ## What is not supported yet
 

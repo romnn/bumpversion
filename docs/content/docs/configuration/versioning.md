@@ -151,7 +151,7 @@ The cost is that no bump enters a pre-release any more: `pre_label` already hold
 `the component has already the maximum value among [...] and cannot be bumped`. Start the next
 pre-release by giving the version itself, then let `pre_n` and `pre_label` walk the ladder again:
 
-```bash
+```sh
 bumpversion --new-version 1.3.0-alpha.1
 ```
 

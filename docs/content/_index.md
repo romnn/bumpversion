@@ -4,7 +4,7 @@ description: Update all version strings in a project, then commit and tag the ch
 toc: false
 intro:
     lead: "Update all version strings, then commit and tag the release."
-    note: "Reads your bump-my-version or bump2version config as it is. One binary, no Python."
+    note: "Reads your bump-my-version or bump2version config as it is. One binary, no Python, [prebuilt](https://github.com/romnn/bumpversion/releases) for Linux, macOS and Windows."
     install:
         - via: Homebrew
           command: brew install --cask romnn/tap/bumpversion
@@ -36,9 +36,10 @@ tag = true
 filename = "Cargo.toml"
 ```
 
-Commit it, then preview the release. The preview writes nothing:
+Commit it, tag the current version as `v1.4.2`, then preview the release. The preview
+writes nothing:
 
-```bash
+```sh
 bumpversion --dry-run --verbose patch
 ```
 

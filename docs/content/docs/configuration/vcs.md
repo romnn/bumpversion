@@ -58,8 +58,8 @@ tag_name = "release/{new_version}"
 
 A project that tags without the `v` prefix sets `tag_name = "{new_version}"`.
 
-If the tag already exists, the report says so, and bumpversion warns and does not create the tag. The
-commit is still made.
+If the tag already exists, the report says so, and `bumpversion` warns and does not create the tag.
+The commit is still made.
 
 ## Signing
 
@@ -81,7 +81,7 @@ formatter hook would fight the bump.
 
 `git commit` receives `BUMPVERSION_CURRENT_VERSION` and `BUMPVERSION_NEW_VERSION`. A `commit-msg` or
 `prepare-commit-msg` hook in Git can use them to tell a release commit from any other commit. These
-are separate from the `BVHOOK_*` variables that bumpversion's own [hooks]({{< ref "/docs/configuration/hooks.md" >}})
+are separate from the `BVHOOK_*` variables that `bumpversion`'s own [hooks]({{< ref "/docs/configuration/hooks.md" >}})
 receive.
 
 If a bump stops after the files were rewritten, see

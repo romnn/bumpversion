@@ -7,7 +7,7 @@ collapsed: true
 
 # Commands
 
-bumpversion has commands for bumping and for finishing a release, and two that only report.
+`bumpversion` has commands for bumping and for finishing a release, and two that only report.
 
 | Command | Effect |
 | --- | --- |
