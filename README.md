@@ -1,12 +1,33 @@
-## bumpversion
+<h1 align="center">bumpversion</h1>
 
-[<img alt="build status" src="https://img.shields.io/github/actions/workflow/status/romnn/bumpversion/build.yaml?branch=main&label=build">](https://github.com/romnn/bumpversion/actions/workflows/build.yaml)
-[<img alt="test status" src="https://img.shields.io/github/actions/workflow/status/romnn/bumpversion/test.yaml?branch=main&label=test">](https://github.com/romnn/bumpversion/actions/workflows/test.yaml)
-[![dependency status](https://deps.rs/repo/github/romnn/bumpversion/status.svg)](https://deps.rs/repo/github/romnn/bumpversion)
-[<img alt="docs.rs" src="https://img.shields.io/docsrs/bumpversion/latest?label=docs.rs">](https://docs.rs/bumpversion)
-[<img alt="crates.io" src="https://img.shields.io/crates/v/bumpversion">](https://crates.io/crates/bumpversion)
+<p align="center">Bump your project's version in every file, commit and tag it.</p>
 
-📚 **Documentation: [romnn.github.io/bumpversion](https://romnn.github.io/bumpversion/)**
+<p align="center">
+    <a href="https://romnn.github.io/bumpversion/">Documentation</a> ·
+    <a href="#installation">Installation</a> · <a href="#cli-usage">CLI usage</a>
+</p>
+
+<p align="center">
+    <a href="https://github.com/romnn/bumpversion/actions/workflows/build.yaml"
+        ><img
+            alt="build status"
+            src="https://img.shields.io/github/actions/workflow/status/romnn/bumpversion/build.yaml?branch=main&label=build"
+    /></a>
+    <a href="https://github.com/romnn/bumpversion/actions/workflows/test.yaml"
+        ><img
+            alt="test status"
+            src="https://img.shields.io/github/actions/workflow/status/romnn/bumpversion/test.yaml?branch=main&label=test"
+    /></a>
+    <a href="https://deps.rs/repo/github/romnn/bumpversion"
+        ><img alt="dependency status" src="https://deps.rs/repo/github/romnn/bumpversion/status.svg"
+    /></a>
+    <a href="https://docs.rs/bumpversion"
+        ><img alt="docs.rs" src="https://img.shields.io/docsrs/bumpversion/latest?label=docs.rs"
+    /></a>
+    <a href="https://crates.io/crates/bumpversion"
+        ><img alt="crates.io" src="https://img.shields.io/crates/v/bumpversion"
+    /></a>
+</p>
 
 This is an improved version of the popular [callowayproject/bump-my-version](https://github.com/callowayproject/bump-my-version) (formerly [peritus/bumpversion](https://github.com/peritus/bumpversion) and [c4urself/bump2version](https://github.com/c4urself/bump2version)) written in Rust.
 
@@ -22,14 +43,16 @@ This is an improved version of the popular [callowayproject/bump-my-version](htt
 
 ### Installation
 
+Pick one:
+
 ```bash
-# will install `bumpversion` binary
+# With Homebrew, as `bumpversion`
 brew install --cask romnn/tap/bumpversion
 
-# will install `cargo-bumpversion` binary (to be used as `cargo bumpversion` subcommand)
+# With Homebrew, as the `cargo bumpversion` subcommand
 brew install --cask romnn/tap/cargo-bumpversion
 
-# or install from source (will install both `cargo-bumpversion` and `bumpversion` binaries)
+# From source, which compiles both binaries and takes a few minutes
 cargo install --locked bumpversion-cli
 ```
 
