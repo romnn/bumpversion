@@ -1,0 +1,10 @@
+[workspace]
+members = ["widget", "macros"]
+resolver = "3"
+
+[workspace.package]
+version = "1.4.2"
+edition = "2024"
+
+[workspace.dependencies]
+widget-macros = { version = "1.4.2", path = "macros" }

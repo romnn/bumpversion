@@ -1,0 +1,11 @@
+$ bumpversion --dry-run -vv patch
+[34m [DRY-RUN] [0m[34m[current version][0m
+[34m [DRY-RUN] [0m	[1;33m1.4.2[0m
+[34m [DRY-RUN] [0m	[36mmajor[0m=1  [36mminor[0m=4  [36mpatch[0m=2
+[34m [DRY-RUN] [0m[35m[setup][0m
+[34m [DRY-RUN] [0m	[2mno setup hooks defined[0m
+[34m [DRY-RUN] [0m[34m[new version][0m
+[34m [DRY-RUN] [0m	[1;33m1.4.3[0m
+[34m [DRY-RUN] [0m	[36mmajor[0m=1  [36mminor[0m=4  [36mpatch[0m=3
+[34m [DRY-RUN] [0m
+...

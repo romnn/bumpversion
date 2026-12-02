@@ -1,90 +1,104 @@
 ---
 title: Bumping
+description: How a bump runs, how to preview one with --dry-run, how to read the verbose report, and how to override the config for one run.
 weight: 1
 ---
 
 # Bumping
 
+A bump rewrites the version in every configured file, then commits and tags the change. This page
+covers what it does step by step, how to preview it, and how to change one run.
+
+## How a bump runs
+
+A bump does these things, in order:
+
+1. Reads the config file. Flags given on the command line override the values in it.
+2. Reads the current version with `parse`, into its components.
+3. Runs the setup hooks. A failing hook stops the bump before anything is written.
+4. Works out the new version from the component you named.
+5. Rewrites every configured file, then the config file.
+6. Runs the pre-commit hooks, makes the commit, creates the tag, and runs the post-commit hooks. Each
+   step runs only when it is enabled.
+
+Before it changes anything, a bump also checks that no tracked file has uncommitted changes. See
+[Commits and tags]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}}).
+
+Nothing is written until step 5. That is why `--dry-run` can show the complete result, with every
+diff, the commit message and the tag, and no side effects.
+
 ## Selecting a component
 
-There are three equivalent ways to bump, and one way to bypass component selection entirely:
-
 ```bash
-bumpversion patch                       # shorthand for the standard components
-bumpversion bump patch                  # explicit; works for any component
-bumpversion bump pre_label              # a component you defined in `parse`
-bumpversion --new-version 2.0.0-rc.1    # set the version directly
+# Shorthand for the standard components
+bumpversion patch
+
+# Explicit, and works for any component
+bumpversion bump patch
+
+# A component you defined in `parse`
+bumpversion bump pre_label
+
+# Set the version directly
+bumpversion --new-version 2.0.0
 ```
 
-`major`, `minor`, and `patch` exist as their own commands because they are what most projects use. Any other component — anything with a named capture group in your [`parse` pattern]({{< relref "../configuration/versioning.md" >}}) — goes through `bump <component>`.
+`major`, `minor` and `patch` are commands of their own because most projects use them. Any other
+component, which is a named capture group in your
+[`parse` pattern]({{< ref "/docs/configuration/versioning.md" >}}), goes through `bump <component>`.
 
-`--new-version` skips the version arithmetic and uses the string you give it, for a release that does not follow from incrementing anything.
+`--new-version` skips the arithmetic and writes the version you give it, through the version scheme. With the default scheme a pre-release label is dropped, so `2.0.0-rc.1` writes `2.0.0`. Use it for a release that
+does not come from incrementing a component.
 
-Trailing arguments after the component are treated as file paths to restrict the run to:
+## Previewing and the verbose report
 
-```bash
-bumpversion bump patch docs/index.md
-```
+`--dry-run` (or `-n`) writes nothing: no file is touched, no commit is made, and no hook runs. The
+[getting started guide]({{< ref "/docs/getting-started.md#5-preview-the-bump" >}}) shows the
+report of a dry run for a small project.
 
-## Preview first
+`-v` prints the report, and `-vv` adds the components under each version. That is the fastest way
+to see why a bump produced the number it did. The report begins:
 
-`--dry-run` (or `-n`) gates every write — no file is touched, no commit is made, no hook runs. Combined with `--verbose` it prints the complete result of the bump that would have happened:
+{{< terminal "components" >}}
 
-```bash
-bumpversion --dry-run --verbose patch
-```
+The report is made of these blocks, in order:
 
-{{< terminal name="bump" >}}
+- **`[current version]`** and **`[new version]`**: the version before and after the bump.
+- **One block per file**, headed by the file's path. It shows each replacement, as the template and
+  the value it rendered to, and then a diff. A file that did not change says `no changes`. The config
+  file is listed too, even though it is not in `[[tool.bumpversion.files]]`, because its
+  `current_version` is always updated.
+- **`[setup]`**, **`[pre-commit]`** and **`[post-commit]`**: the hooks that would run, or
+  `no ... hooks defined`.
+- **`[commit]`**: every file that would be staged, then the commit message.
+- **`[tag]`**: the tag name, its message, and whether it would be signed.
 
-## The verbose report
+Under `--dry-run`, every line starts with `[DRY-RUN]`, so a preview is never mistaken for a record of
+a change.
 
-The report follows the [order of a bump]({{< relref "../introduction.md" >}}#what-a-bump-does), so it reads as a trace:
-
-**`[current version]`** and **`[new version]`** — the version before and after. With `-vv`, a second line breaks each into components (`major=1  minor=4  patch=2`), which is the fastest way to see why a bump produced the number it did.
-
-**One block per file** — the file's absolute path, then the resolved templates:
-
-```text
-replacing `{current_version}` (1.4.2) with `{new_version}` (1.4.3)
-```
-
-The template is shown alongside the concrete string it rendered to, so a `search` that matched nothing is obvious. Below that is a unified diff of the change, or `no changes` if the file already matched.
-
-The config file appears in this list even though it is not in `[[files]]` — its `current_version` is always updated.
-
-**`[setup]`**, **`[pre-commit]`**, **`[post-commit]`** — the [hooks]({{< relref "../configuration/hooks.md" >}}) that ran, or `no ... hooks defined`.
-
-**`[commit]`** — every file staged, then the rendered commit message.
-
-**`[tag]`** — the tag name, its message, and whether it is signed. If the tag already exists, a note that it will not be created.
-
-Under `--dry-run` every line carries a ` [DRY-RUN] ` prefix, so a preview can never be mistaken for a record of something that happened.
-
-> [!WARNING]
-> Without `-v`, a bump prints **nothing**, successful or not. See [Verbosity]({{< relref "cli-reference.md" >}}#verbosity).
+Without `-v`, a successful bump prints nothing. See
+[Verbosity]({{< ref "/docs/commands/cli-reference.md#verbosity" >}}).
 
 ## Overriding config for one run
 
-Any config key with a command-line equivalent can be overridden per run. The boolean pairs are the useful ones:
+Any setting with a command-line flag can be overridden for one run. These pairs are the useful ones:
 
 ```bash
-# Rewrite the files but do not commit or tag
+# Rewrite the files, but do not commit or tag
 bumpversion patch --no-commit --no-tag
 
 # Commit and tag even though the config does not
 bumpversion patch --commit --tag
 
-# Proceed despite an unclean working tree
+# Proceed despite uncommitted changes to tracked files
 bumpversion patch --allow-dirty
 ```
 
-`--current-version` and `--new-version` override the versions; `--parse` and `--serialize` override the scheme; `--search` and `--replace` override the templates; `--tag-name` and `--message` override the VCS templates.
+Other flags override one part of the config each:
 
-## Safety
-
-Two behaviors are worth relying on:
-
-- **The tree must be clean.** A bump aborts if there are uncommitted changes, so the release commit contains only the version change. `--allow-dirty` opts out.
-- **A missing match is an error.** A configured file that does not exist, or that does not contain the current version, fails the run instead of silently producing a partial bump. [`ignore_missing_files` and `ignore_missing_version`]({{< relref "../configuration/files.md" >}}#missing-files-and-missing-versions) opt out per file.
-
-A failed hook aborts the bump. Because `post_commit_hooks` run after the commit and tag exist, a failure there cannot roll them back.
+| Flags | Override |
+| --- | --- |
+| `--current-version`, `--new-version` | The versions. |
+| `--parse`, `--serialize` | The version scheme. |
+| `--search`, `--replace` | The search and replace templates. |
+| `--message`, `--tag-name`, `--tag-message` | The commit and tag templates. |

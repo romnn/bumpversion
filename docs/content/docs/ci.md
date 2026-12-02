@@ -1,17 +1,36 @@
 ---
-title: Continuous integration
+title: Releasing from CI
+description: Run a bump from GitHub Actions so the release commit and tag come from the repository, check the release config on pull requests, and read the version in later jobs.
 weight: 6
 ---
 
-# Continuous integration
+# Releasing from CI
 
-Running the bump in CI makes the release commit and tag reproducible, and keeps release rights in the repository rather than on someone's laptop.
+Running the bump in CI makes the release commit and tag reproducible. It also keeps release rights in
+the repository rather than on one person's machine.
 
 ## Manual release workflow
 
-A `workflow_dispatch` job that takes the component to bump, does the bump, and pushes the commit and tag:
+The workflow installs `bumpversion` with [mise](https://mise.jdx.dev), from the repository's
+`mise.toml`, next to the rest of the toolchain:
 
-```yaml
+```toml {title="mise.toml"}
+[tools."github:romnn/bumpversion"]
+version = "latest"
+asset_pattern = "bumpversion_*_linux_amd64.tar.gz"
+```
+
+`version` takes one of two forms:
+
+- **`latest`** takes the newest release.
+- **An exact version** such as `"0.0.14"` pins it.
+
+The pattern selects the Linux x86_64 `bumpversion` archive. Each release also ships
+`cargo-bumpversion` archives, and a plain name match would take them too.
+
+A `workflow_dispatch` job takes the component to bump, does the bump, and pushes the commit and tag. Its config must set `commit = true` and `tag = true`, because both default to `false`:
+
+```yaml {title=".github/workflows/release.yaml"}
 name: release
 on:
   workflow_dispatch:
@@ -31,9 +50,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # bumpversion reads tag state, and the release commit is pushed back.
+          # bumpversion reads the tags, and the release commit is pushed
+          # back.
           fetch-depth: 0
-      - uses: jdx/mise-action@v4
+          # A personal access token or GitHub App token that can push,
+          # so the pushed tag starts the publish workflow.
+          token: ${{ secrets.RELEASE_TOKEN }}
+      - uses: jdx/mise-action@v5
       - name: Configure git author
         run: |
           git config user.name "github-actions[bot]"
@@ -46,53 +69,64 @@ jobs:
         run: git push --follow-tags
 ```
 
-Two details matter:
+Three details matter:
 
-- **`fetch-depth: 0`.** The default shallow clone has no tags, so `{current_tag}` and `{distance_to_latest_tag}` resolve to nothing and the "does not match last tagged version" warning fires on every run.
-- **A Git author must be configured.** The runner has none by default, and the commit step fails without one.
+- **`fetch-depth: 0`.** A shallow clone has no tags. Without them, `bumpversion` cannot see the
+  last release: `current_tag` comes out empty, `distance_to_latest_tag` comes out as `0`, and the
+  warning about a config that disagrees with the last tag never appears.
+- **A Git author must be configured.** A fresh runner has none, and the commit step fails without one.
+- **The push uses a token of its own.** `actions/checkout` stores the `token` it is given for later
+  `git push` calls. With the default `GITHUB_TOKEN`, the pushed tag would not start the
+  [publish workflow](#publishing-on-the-tag).
 
-The preview step is not strictly needed, but it puts the full report in the job log, so the diff of a release is visible afterwards without checking out the commit.
-
-With mise, pin the tool alongside the rest of the toolchain:
-
-```toml
-[tools]
-"github:romnn/bumpversion" = { version = "latest", matching = "bumpversion" }
-```
+The preview step is optional. It writes the full report to the job log, so the diff of a release can be
+read later without checking out the commit.
 
 ## Publishing on the tag
 
-Keep bumping and publishing in separate workflows. The bump workflow pushes a tag; a second workflow triggers on it:
+Keep the bump and the publish in separate workflows. The bump workflow pushes a tag, and a second
+workflow runs on it:
 
-```yaml
+```yaml {title=".github/workflows/publish.yaml"}
 name: publish
 on:
   push:
     tags: ["v*"]
 ```
 
-That separation means a failed publish can be re-run against the same tag without producing a second version bump.
+Separate workflows mean that a failed publish can run again against the same tag, without bumping the
+version a second time.
 
-Note that a push from `GITHUB_TOKEN` does not trigger other workflows by default. Either use a PAT or a GitHub App token for the push, or dispatch the publish workflow explicitly.
+## Checking the config on pull requests
 
-## Checking the bump on pull requests
-
-A dry run is a cheap guard that the config still matches the repository — it fails if a configured file went missing or stopped containing the version:
+A dry run in a pull request checks that the config still matches the repository:
 
 ```yaml
 - name: Verify the release config still applies
   run: bumpversion --dry-run --verbose --allow-dirty patch
 ```
 
-`--allow-dirty` is there because the check should not depend on the tree being clean; `--dry-run` means nothing is written either way. It catches the common breakage — a `README` rewritten so the install line no longer carries the version — at review time instead of at release time.
+`--allow-dirty` keeps the check from depending on a clean tree, and `--dry-run` writes nothing either
+way. What the job reports depends on what has drifted:
+
+- **A configured `filename` that is missing** fails the job.
+- **A `glob` that matches nothing** passes.
+- **A file that no longer contains the version** does not fail the job, because `bumpversion` leaves
+  it unchanged. Its block in the log says `no changes`, so compare the log with the files you expect
+  to change.
 
 ## Version from the release commit
 
-A build that needs the version it is producing can read it without parsing files:
+A build that needs the version it is producing can read it from the config, without parsing files:
 
 ```yaml
 - id: version
-  run: echo "version=$(bumpversion show current_version)" >> "$GITHUB_OUTPUT"
+  run: |
+    set -o pipefail
+    # Warnings, such as a tag mismatch, print to stdout before the
+    # value, so keep the last line.
+    version=$(bumpversion show current_version | tail -n 1)
+    echo "version=$version" >> "$GITHUB_OUTPUT"
 ```
 
 Downstream steps then use `${{ steps.version.outputs.version }}`.

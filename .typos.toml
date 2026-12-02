@@ -1,10 +1,7 @@
 [files]
 ignore-files = true
-extend-exclude = [
-  # Generated docs assets: chroma syntax CSS (`hugo gen chromastyles`) and the
-  # terminal snippets rendered from real `bumpversion` output (scripts/terminals.sh).
-  "docs/assets/**/*",
-]
+# Captured terminal sessions are bumpversion's output, not prose.
+extend-exclude = ["docs/assets/terminals/"]
 
 [default]
 extend-ignore-re = [

@@ -1,0 +1,10 @@
+$ bumpversion patch
+[1;31merror:[0m failed to create the release commit with exit code 1
+  cd /tmp/widget && git commit -F /tmp/.tmpXXXXXX/commit-message.txt
+
+[2mstderr:[0m
+  lint failed
+
+The version changes are still in your working tree. Either revert them and start over, or fix the issue and run:
+
+  [1mbumpversion finalize --allow-dirty[0m

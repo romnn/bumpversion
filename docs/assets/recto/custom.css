@@ -1,0 +1,106 @@
+/* The landing page: the title and lead and the install commands as rows, as wide as the text
+   below them, which starts where every other page's text starts. */
+.intro__header {
+    max-width: var(--measure);
+    margin-bottom: 2.25rem;
+}
+
+.intro__title {
+    margin: 0 0 0.5rem;
+    font-size: 3rem;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+}
+
+/* Where the lead or the note wraps, neither ends on a lone word. */
+.intro__lead,
+.intro__note {
+    text-wrap: pretty;
+}
+
+.intro__lead {
+    margin: 0 0 0.4rem;
+    font-size: 1.25rem;
+    line-height: 1.55;
+}
+
+.intro__note {
+    margin: 0 0 1.75rem;
+    color: var(--muted);
+}
+
+.intro .prose h2 {
+    margin-top: 2.75rem;
+}
+
+/* Install rows: how a command installs, the command in mono, and a copy button. */
+.commands {
+    margin: 1rem 0;
+    border-top: 1px solid var(--gray-200);
+}
+
+.command {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.6rem;
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.command__via {
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+/* A row is plain text, so the theme's inline-code box (padding, side borders and background)
+   is taken off inside the page text. */
+.command code {
+    min-width: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+}
+
+.command .icon-button {
+    justify-self: end;
+}
+
+@media (max-width: 40rem) {
+    .intro__title {
+        font-size: 2.25rem;
+    }
+
+    .intro__lead {
+        font-size: 1.1rem;
+    }
+
+    /* On a phone a row has two lines: the label, then the command beside its copy button, set small
+       enough to fit. */
+    .command {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "via via"
+            "code copy";
+        gap: 0.25rem 0.5rem;
+        padding: 0.6rem 0;
+    }
+
+    .command__via {
+        grid-area: via;
+    }
+
+    .command code {
+        grid-area: code;
+        font-size: 0.74rem;
+    }
+
+    .command .icon-button {
+        grid-area: copy;
+    }
+}

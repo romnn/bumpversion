@@ -105,6 +105,8 @@ carry the flags CI uses.
   `unwrap_used`, `expect_used`, `panic`, and `indexing_slicing`.
 - `task format` — rustfmt.
 - `task run -- <args>` — run the CLI.
+- `task docs` previews the documentation site in `docs/` (Hugo with the recto theme),
+  and `task docs:build` builds it as the pages workflow does.
 
 ## Portability
 

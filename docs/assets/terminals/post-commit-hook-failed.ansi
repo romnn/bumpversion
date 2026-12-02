@@ -1,0 +1,8 @@
+$ bumpversion patch
+[1;31merror:[0m post-commit hook failed with exit code 1
+  cd /tmp/widget && sh -c 'echo cannot reach the release webhook >&2; exit 1'
+
+[2mstderr:[0m
+  cannot reach the release webhook
+
+The release commit and tag were already created. Only the hook failed.

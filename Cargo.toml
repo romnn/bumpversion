@@ -36,7 +36,7 @@ authors = ["romnn <contact@romnn.com>"]
 description = "Update all version strings in your project and optionally commit and tag the changes"
 license = "MIT"
 readme = "README.md"
-homepage = "https://github.com/romnn/bumpversion"
+homepage = "https://romnn.github.io/bumpversion/"
 repository = "https://github.com/romnn/bumpversion"
 
 [profile.release]

@@ -1,66 +1,87 @@
 ---
-title: Inspecting
+title: Inspecting values
+description: Read the next version, the resolved current version and the files a bump would touch, without changing anything.
 weight: 2
 ---
 
-# Inspecting
+# Inspecting values
 
-Two commands report without changing anything. Both skip the dirty-tree check, so they work in a repository with uncommitted work.
+Two commands report without changing anything. Both skip the
+[clean-tree check]({{< ref "/docs/configuration/vcs.md#the-clean-tree-check" >}}), so they work in a
+repository with uncommitted work.
 
-## `show-bump`
+## show-bump
 
-Computes the next version for a component and prints it:
+Prints the version that a bump of a component would produce:
 
-```bash
-bumpversion show-bump patch
+```console
+$ bumpversion show-bump patch
+old_version=1.4.2
+new_version=1.4.3
 ```
 
-{{< terminal name="show-bump" >}}
-
-The output is two `name=value` lines, which is easy to consume from a shell:
+The output is two `name=value` lines. Read a value from them with `sed`:
 
 ```bash
-eval "$(bumpversion show-bump minor)"
+set -o pipefail
+new_version=$(bumpversion show-bump minor | sed -n 's/^new_version=//p')
 echo "releasing $new_version"
 ```
 
-It answers "what would this bump produce" without the noise of a full dry-run report — useful when you are working out a [pre-release ladder]({{< relref "../configuration/versioning.md" >}}#optional-components) and want to see where each component lands.
+It answers "what would this bump produce" without the report. It is the quickest way to check a
+[pre-release ladder]({{< ref "/docs/configuration/versioning.md#optional-components-and-pre-release-ladders" >}}).
 
-## `show`
+## show
 
-Prints resolved configuration and repository state:
+Prints values from the resolved configuration and the repository:
 
-{{< terminal name="show" >}}
-
-The output format depends on how many variables you ask for:
-
-- **One variable** — the bare value, ready to capture in a shell variable.
-- **Two or more** — one `name=value` line per variable.
-
-```bash
-version=$(bumpversion show current_version)
+```console
+$ bumpversion show current_version
+1.4.2
 ```
 
-Most [placeholders]({{< relref "../configuration/reference.md" >}}#placeholders) can be shown: `current_version`, `current_tag`, `branch_name`, `commit_sha`, `distance_to_latest_tag`, `dirty`, `repository_root`, `now`, `utcnow`, and the per-component values. There is also a `files` variable listing the resolved file set, one path per line — the quickest way to check that a `glob` matches what you expected.
+- With **one variable**, the output is the bare value. A warning, such as a configured version that
+  differs from the last tag, prints to stdout before it, so a script keeps the last line:
+  `version=$(bumpversion show current_version | tail -n 1)`.
+- With **two or more**, the output is one `name=value` line per variable:
 
-`new_version` is an exception: no bump is in progress during a `show`, so it resolves to nothing. Use [`show-bump`](#show-bump) for that.
-
-An unknown name produces a warning and is skipped; the command still exits `0`, so a typo will not fail a script.
-
-```text
-WARN bumpversion::common: variable tag_name not found in context
+```console
+$ bumpversion show current_version current_tag branch_name
+current_version=1.4.2
+current_tag=v1.4.2
+branch_name=main
 ```
 
-> [!NOTE]
-> `show` reports *context values*, not config keys. `bumpversion show tag_name` does not work, because `tag_name` is a template you configure rather than a value in the context.
+Most [placeholders]({{< ref "/docs/configuration/reference.md#placeholders" >}}) can be shown:
+`current_version`, `current_tag`, `branch_name`, `commit_sha`, `distance_to_latest_tag`, `dirty`,
+`repository_root`, `now`, `utcnow`, and the per-component values such as `current_major`. The
+`new_version` variable is empty during a `show`, because no bump is in progress. Use `show-bump` for the
+next version.
+
+`show files` lists the files that the configuration resolves to, one path per line. It is the quickest
+way to check that a `glob` matches what you expected. The paths are absolute:
+
+```console
+$ bumpversion show files
+/tmp/monorepo/packages/cli/package.json
+/tmp/monorepo/packages/core/package.json
+```
+
+A name that is not a variable is a warning, not an error. The command still exits with `0`, so a typo
+does not fail a script. `show` prints values from its context, not configuration keys, so it finds
+no `tag_name`, which is a template you configure:
+
+{{< terminal "show-unknown" >}}
 
 ## Debugging a configuration
 
-When a bump does not do what you expect, the order that usually finds it:
+When a bump does not do what you expect, check these in order:
 
-1. `bumpversion show current_version` — is the version being read from the file you think?
-2. `bumpversion show files` — does the file set match what you intended, especially with globs?
-3. `bumpversion show-bump <component>` — does the version arithmetic produce the right number?
-4. `bumpversion --dry-run -vv <component>` — does each file's `search` template resolve to a string the file actually contains?
+1. `bumpversion show current_version`. Is the version read from the file you think?
+2. `bumpversion show files`. Does the file set match what you intended, especially with globs?
+3. `bumpversion show-bump <component>`. Does the arithmetic give the number you expected?
+4. `bumpversion --dry-run -vv <component>`. Does each file's `search` template render to a string that
+   the file contains?
 
-Step 4 is the one that catches most problems: the report prints each rendered template beside its concrete value, so a `search` that matched nothing stands out immediately.
+Step 4 catches most problems. The report prints each rendered template beside its concrete value, so a
+`search` that matched nothing stands out at once.
