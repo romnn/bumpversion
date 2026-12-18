@@ -526,7 +526,7 @@ mod tests {
                     InputFile::Path("should_override_parse.txt".into()),
                     FileConfig {
                         parse_version_pattern: Some(
-                            regex::Regex::new("version(?P<major>\\d+)")?.into(),
+                            regex::Regex::new(r"version(?P<major>\d+)")?.into(),
                         ),
                         ..FileConfig::empty()
                     },

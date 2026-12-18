@@ -143,7 +143,12 @@ impl Error {
                     .to_string(),
             ),
             Self::Bump(BumpError::PreCommitHook(_) | BumpError::Add(_) | BumpError::Commit(_)) => {
-                Some(format!("{RECOVER}\n\n  {}", RECOVER_COMMAND.bold()))
+                Some(indoc::formatdoc! {"
+                    {RECOVER}
+
+                      {command}",
+                    command = RECOVER_COMMAND.bold(),
+                })
             }
             Self::Bump(BumpError::Tag(_)) => Some(
                 "The release commit was created, but the tag was not. \
@@ -216,7 +221,10 @@ pub fn render(error: &Error) -> String {
     }
     let label = "error:".red().bold();
     let head = match command {
-        Some(CommandError::Failed { command, .. }) => format!("{label} {headline}\n  {command}"),
+        Some(CommandError::Failed { command, .. }) => indoc::formatdoc! {"
+            {label} {headline}
+              {command}"
+        },
         _ => format!("{label} {headline}"),
     };
 
@@ -233,17 +241,23 @@ pub fn render(error: &Error) -> String {
     if let Some(CommandError::Failed { output, .. }) = command {
         for (label, text) in [("stdout:", &output.stdout), ("stderr:", &output.stderr)] {
             if !text.trim().is_empty() {
-                sections.push(format!("{}\n{}", label.dimmed(), indent(text.trim_end())));
+                sections.push(indoc::formatdoc! {"
+                    {label}
+                    {text}",
+                    label = label.dimmed(),
+                    text = indent(text.trim_end()),
+                });
             }
         }
     } else {
         let causes = causes(error);
         if !causes.is_empty() {
-            sections.push(format!(
-                "{}\n{}",
-                "Caused by:".dimmed(),
-                indent(&causes.join("\n"))
-            ));
+            sections.push(indoc::formatdoc! {"
+                {heading}
+                {causes}",
+                heading = "Caused by:".dimmed(),
+                causes = indent(&causes.join("\n")),
+            });
         }
     }
 

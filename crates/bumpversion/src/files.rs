@@ -32,24 +32,24 @@ use std::path::{Component, Path, PathBuf};
 /// Errors that can occur when replacing version strings in files.
 #[derive(thiserror::Error, Debug)]
 pub enum ReplaceVersionError {
-    #[error(transparent)]
     /// I/O error while reading or writing a file.
+    #[error(transparent)]
     Io(#[from] IoError),
-    #[error(transparent)]
     /// Failed to serialize a version according to the configured patterns.
+    #[error(transparent)]
     Serialize(#[from] version::SerializeError),
-    #[error(transparent)]
     /// Required template argument is missing.
-    MissingArgument(#[from] f_string::MissingArgumentError),
     #[error(transparent)]
+    MissingArgument(#[from] f_string::MissingArgumentError),
     /// Invalid Python-style format string.
+    #[error(transparent)]
     InvalidFormatString(#[from] f_string::ParseError),
 
-    #[error(transparent)]
     /// Failed to format a regex template.
-    RegexTemplate(#[from] config::regex::RegexTemplateError),
     #[error(transparent)]
+    RegexTemplate(#[from] config::regex::RegexTemplateError),
     /// TOML editing error.
+    #[error(transparent)]
     Toml(#[from] toml_edit::TomlError),
 }
 
@@ -270,11 +270,11 @@ where
 /// Errors encountered when resolving glob patterns to file paths.
 #[derive(thiserror::Error, Debug)]
 pub enum GlobError {
-    #[error(transparent)]
     /// Invalid glob pattern.
-    Pattern(#[from] glob::PatternError),
     #[error(transparent)]
+    Pattern(#[from] glob::PatternError),
     /// Error while iterating glob matches.
+    #[error(transparent)]
     Glob(#[from] glob::GlobError),
 }
 
@@ -310,11 +310,11 @@ impl std::fmt::Display for IoError {
 /// Combined error type for file resolution operations.
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
-    #[error(transparent)]
     /// Error while resolving file globs.
-    Glob(#[from] GlobError),
     #[error(transparent)]
+    Glob(#[from] GlobError),
     /// I/O error while resolving files.
+    #[error(transparent)]
     Io(#[from] IoError),
 }
 

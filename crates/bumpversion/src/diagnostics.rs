@@ -132,8 +132,8 @@ impl PartialEq<Spanned<&str>> for Spanned<String> {
 }
 
 impl Spanned<String> {
-    #[must_use]
     /// Return the inner string slice.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         self.as_ref().as_str()
     }
@@ -267,8 +267,8 @@ impl Default for Printer<term::termcolor::Buffer> {
 static DEFAULT_STYLES: LazyLock<term::Styles> = LazyLock::new(term::Styles::default);
 
 impl Printer<term::termcolor::Buffer> {
-    #[must_use]
     /// Create a buffered printer useful for capturing diagnostics output in tests.
+    #[must_use]
     pub fn buffered() -> Self {
         let writer = term::termcolor::Buffer::ansi();
         let diagnostic_config = term::Config::default();
@@ -296,8 +296,8 @@ impl Printer<term::termcolor::Buffer> {
 }
 
 impl Printer<term::StylesWriter<'static, term::termcolor::StandardStream>> {
-    #[must_use]
     /// Create a printer writing styled diagnostics to stderr.
+    #[must_use]
     pub fn stderr(color_choice: Option<term::termcolor::ColorChoice>) -> Self {
         let color_choice = color_choice.unwrap_or(term::termcolor::ColorChoice::Auto);
         let writer = term::termcolor::StandardStream::stderr(color_choice);

@@ -11,19 +11,19 @@ use indexmap::IndexMap;
 use std::path::PathBuf;
 use toml_span as toml;
 
-#[derive(thiserror::Error, Debug)]
 /// Errors that can occur while parsing `pyproject.toml` bumpversion configuration.
+#[derive(thiserror::Error, Debug)]
 pub enum ParseError {
-    #[error("{message}")]
     /// The configuration is structurally invalid.
+    #[error("{message}")]
     InvalidConfiguration {
         /// Human-friendly error message.
         message: String,
         /// Source span of the offending value.
         span: Span,
     },
-    #[error("{message}")]
     /// A required key is missing.
+    #[error("{message}")]
     MissingKey {
         /// The missing key name.
         key: String,
@@ -32,8 +32,8 @@ pub enum ParseError {
         /// Source span of the relevant value.
         span: Span,
     },
-    #[error("{message}")]
     /// None of the required keys were present.
+    #[error("{message}")]
     MissingOneOf {
         /// Candidate key names.
         keys: Vec<String>,
@@ -42,8 +42,8 @@ pub enum ParseError {
         /// Source span of the relevant value.
         span: Span,
     },
-    #[error("{message}")]
     /// A value had an unexpected type.
+    #[error("{message}")]
     UnexpectedType {
         /// Human-friendly error message.
         message: String,
@@ -54,30 +54,30 @@ pub enum ParseError {
         /// Source span of the offending value.
         span: Span,
     },
-    #[error("{message}")]
     /// A format string could not be parsed.
+    #[error("{message}")]
     InvalidFormatString {
-        #[source]
         /// Underlying parse error.
+        #[source]
         source: crate::f_string::ParseError,
         /// Human-friendly error message.
         message: String,
         /// Source span of the offending value.
         span: Span,
     },
-    #[error("{message}")]
     /// A regex string could not be compiled.
+    #[error("{message}")]
     InvalidRegex {
-        #[source]
         /// Underlying regex error.
+        #[source]
         source: regex::Error,
         /// Human-friendly error message.
         message: String,
         /// Source span of the offending value.
         span: Span,
     },
-    #[error(transparent)]
     /// TOML parse error.
+    #[error(transparent)]
     Toml {
         /// Underlying TOML parse error.
         source: toml_span::Error,
@@ -169,12 +169,10 @@ mod diagnostics {
                             Label::primary(file_id, span.clone())
                                 .with_message(format!("expected {expected}")),
                         ])
-                        .with_notes(vec![unindent::unindent(&format!(
-                            "
-                        expected type {expected}
-                           found type `{found:?}`
-                        "
-                        ))]);
+                        .with_notes(vec![indoc::formatdoc! {"
+                            expected type {expected}
+                               found type `{found:?}`
+                        "}]);
                     vec![diagnostic]
                 }
                 Self::Toml { source } => {
@@ -185,8 +183,8 @@ mod diagnostics {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 /// Coarse kind of a TOML value used for diagnostics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ValueKind {
     /// String value.
     String,
@@ -222,12 +220,12 @@ impl<'de> From<&toml_span::value::ValueInner<'de>> for ValueKind {
     }
 }
 
-#[inline]
 /// Parse a string array from a value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::UnexpectedType`] if any value is not a string.
+#[inline]
 pub fn as_string_array<'de>(value: &'de toml::Value<'de>) -> Result<Vec<String>, ParseError> {
     Ok(as_str_array(value)?
         .into_iter()
@@ -235,9 +233,9 @@ pub fn as_string_array<'de>(value: &'de toml::Value<'de>) -> Result<Vec<String>,
         .collect())
 }
 
+/// Treat non-arrays as a single-element array.
 #[inline]
 #[must_use]
-/// Treat non-arrays as a single-element array.
 pub fn as_array<'de>(value: &'de toml::Value<'de>) -> Vec<&'de toml::Value<'de>> {
     match value.as_ref() {
         toml::value::ValueInner::Array(array) => array.iter().collect(),
@@ -245,12 +243,12 @@ pub fn as_array<'de>(value: &'de toml::Value<'de>) -> Vec<&'de toml::Value<'de>>
     }
 }
 
-#[inline]
 /// Parse a string array (as `&str`) from a value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::UnexpectedType`] if any value is not a string.
+#[inline]
 pub fn as_str_array<'de>(value: &'de toml::Value<'de>) -> Result<Vec<&'de str>, ParseError> {
     as_array(value)
         .into_iter()
@@ -258,12 +256,12 @@ pub fn as_str_array<'de>(value: &'de toml::Value<'de>) -> Result<Vec<&'de str>, 
         .collect::<Result<_, _>>()
 }
 
-#[inline]
 /// Parse a [`PythonFormatString`] from a TOML value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError`] if the value is not a string or contains an invalid format string.
+#[inline]
 pub fn as_format_string<'de>(
     value: &'de toml::Value<'de>,
 ) -> Result<PythonFormatString, ParseError> {
@@ -276,12 +274,12 @@ pub fn as_format_string<'de>(
     })
 }
 
-#[inline]
 /// Parse a compiled regex from a TOML value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError`] if the value is not a string or contains an invalid regular expression.
+#[inline]
 pub fn as_regex<'de>(value: &'de toml::Value<'de>) -> Result<config::regex::Regex, ParseError> {
     as_str(value).and_then(|s| {
         // let s = s.replace("\\\\", "\\");
@@ -296,22 +294,22 @@ pub fn as_regex<'de>(value: &'de toml::Value<'de>) -> Result<config::regex::Rege
     })
 }
 
-#[inline]
 /// Parse a owned string from a TOML value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value is not a string.
+#[inline]
 pub fn as_string<'de>(value: &'de toml::Value<'de>) -> Result<String, ParseError> {
     as_str(value).map(ToString::to_string)
 }
 
-#[inline]
 /// Parse a `&str` from a TOML value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value is not a string.
+#[inline]
 pub fn as_str<'de>(value: &'de toml::Value<'de>) -> Result<&'de str, ParseError> {
     value.as_str().ok_or_else(|| ParseError::UnexpectedType {
         message: "expected a string".to_string(),
@@ -321,7 +319,6 @@ pub fn as_str<'de>(value: &'de toml::Value<'de>) -> Result<&'de str, ParseError>
     })
 }
 
-#[inline]
 /// Parse a component value from a TOML value, accepting an integer.
 ///
 /// Component values are strings internally, but a numeric component is naturally
@@ -332,6 +329,7 @@ pub fn as_str<'de>(value: &'de toml::Value<'de>) -> Result<&'de str, ParseError>
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value is neither a string nor an
 /// integer.
+#[inline]
 pub fn as_component_value<'de>(value: &'de toml::Value<'de>) -> Result<String, ParseError> {
     if let Some(value) = value.as_str() {
         return Ok(value.to_string());
@@ -347,12 +345,12 @@ pub fn as_component_value<'de>(value: &'de toml::Value<'de>) -> Result<String, P
         })
 }
 
-#[inline]
 /// Parse a boolean from a TOML value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value is not a boolean.
+#[inline]
 pub fn as_bool<'de>(value: &'de toml::Value<'de>) -> Result<bool, ParseError> {
     value.as_bool().ok_or_else(|| ParseError::UnexpectedType {
         message: "expected a boolean".to_string(),
@@ -699,8 +697,8 @@ impl Config {
     }
 }
 
-#[cfg(test)]
 /// Test helpers and compatibility tests for parsing `pyproject.toml` bumpversion configuration.
+#[cfg(test)]
 pub mod tests {
     use crate::{
         config::{
@@ -789,7 +787,12 @@ pub mod tests {
                 FileConfig {
                     search: Some(RegexTemplate::Escaped(
                         [
-                            Value::String("[myproject]\nversion=".to_string()),
+                            Value::String(
+                                indoc::indoc! {"
+                                    [myproject]
+                                    version="}
+                                .to_string(),
+                            ),
                             Value::Argument("current_version".to_string()),
                         ]
                         .into_iter()
@@ -1142,7 +1145,7 @@ pub mod tests {
                 tag: Some(true),
                 tag_name: Some(PythonFormatString(vec![Value::Argument("new_version".to_string())])),
                 allow_dirty: Some(true),
-                parse_version_pattern: Some(regex::Regex::new("(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)(\\.(?P<dev>post)\\d+\\.dev\\d+)?")?.into()),
+                parse_version_pattern: Some(regex::Regex::new(r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(\.(?P<dev>post)\d+\.dev\d+)?")?.into()),
                 serialize_version_patterns: Some(vec![
                     [
                         Value::Argument("major".to_string()),

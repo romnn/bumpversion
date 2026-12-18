@@ -75,8 +75,8 @@ pub mod parser {
 
     use winnow::token::take_while;
 
-    #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
     /// Parsed format string segment.
+    #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum Value<'a> {
         /// Literal string content.
         String(String),
@@ -129,9 +129,9 @@ pub mod parser {
         .parse_next(s)
     }
 
+    /// Parser error for invalid Python-style format strings.
     #[derive(thiserror::Error, Debug, PartialEq, Eq)]
     #[error("invalid format: {format_string:?}")]
-    /// Parser error for invalid Python-style format strings.
     pub struct ParseError {
         /// The input string that failed to parse.
         pub format_string: String,
@@ -289,10 +289,10 @@ pub mod parser {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 /// A parsed Python-style format string.
 ///
 /// Stores literal and placeholder segments and can be formatted using a map of values.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PythonFormatString(pub Vec<Value>);
 
 impl std::fmt::Display for PythonFormatString {
@@ -340,9 +340,9 @@ impl std::str::FromStr for PythonFormatString {
     }
 }
 
+/// Error returned when a required placeholder is missing during formatting.
 #[derive(thiserror::Error, Debug, PartialEq, Eq, PartialOrd, Hash)]
 #[error("missing argument {0:?}")]
-/// Error returned when a required placeholder is missing during formatting.
 pub struct MissingArgumentError(String);
 
 impl PythonFormatString {

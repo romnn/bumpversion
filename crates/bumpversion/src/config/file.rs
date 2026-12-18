@@ -39,8 +39,8 @@ pub struct FinalizedFileConfig {
 }
 
 impl FileConfig {
-    #[must_use]
     /// Create an empty [`FileConfig`] with all options unset.
+    #[must_use]
     pub fn empty() -> Self {
         Self {
             parse_version_pattern: None,

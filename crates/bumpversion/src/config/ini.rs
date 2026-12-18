@@ -14,11 +14,11 @@ use std::path::{Path, PathBuf};
 
 pub use ini::value::Options;
 
-#[derive(thiserror::Error, Debug)]
 /// Errors that can occur while parsing INI-based configuration.
+#[derive(thiserror::Error, Debug)]
 pub enum ParseError {
-    #[error("{message}")]
     /// A required key is missing from a section.
+    #[error("{message}")]
     MissingKey {
         /// The missing key name.
         key: String,
@@ -27,8 +27,8 @@ pub enum ParseError {
         /// Source span of the relevant config section.
         span: Span,
     },
-    #[error("{message}")]
     /// A value had an unexpected type.
+    #[error("{message}")]
     UnexpectedType {
         /// Human-friendly error message.
         message: String,
@@ -37,30 +37,30 @@ pub enum ParseError {
         /// Source span of the offending value.
         span: Span,
     },
-    #[error("{message}")]
     /// A value could not be parsed as a Python-style format string.
+    #[error("{message}")]
     InvalidFormatString {
-        #[source]
         /// Underlying parse error.
+        #[source]
         source: f_string::ParseError,
         /// Human-friendly error message.
         message: String,
         /// Source span of the offending value.
         span: Span,
     },
-    #[error("{message}")]
     /// A regex string could not be compiled.
+    #[error("{message}")]
     InvalidRegex {
-        #[source]
         /// Underlying regex compilation error.
+        #[source]
         source: regex::Error,
         /// Human-friendly error message.
         message: String,
         /// Source span of the offending value.
         span: Span,
     },
-    #[error(transparent)]
     /// INI deserialization error.
+    #[error(transparent)]
     Ini {
         /// Underlying INI parse error.
         source: ini::Error,
@@ -121,13 +121,12 @@ mod diagnostics {
                         .map(|ty| format!("`{ty:?}`"))
                         .collect::<Vec<_>>()
                         .join(", or ");
-                    let note = unindent::unindent(&format!(
-                        "
+                    let note = indoc::formatdoc! {"
                         expected type {expected}
-                           found type `{:?}`
+                           found type `{found:?}`
                         ",
-                        ValueKind::String
-                    ));
+                        found = ValueKind::String,
+                    };
                     let diagnostic = Diagnostic::error()
                         .with_message(self.to_string())
                         .with_labels(vec![
@@ -143,12 +142,12 @@ mod diagnostics {
     }
 }
 
-#[inline]
 /// Parse a boolean from an INI value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value is not `true` or `false`.
+#[inline]
 pub fn as_bool(value: &ini::Spanned<String>) -> Result<bool, ParseError> {
     match value.as_ref().trim().to_ascii_lowercase().as_str() {
         "true" => Ok(true),
@@ -161,12 +160,12 @@ pub fn as_bool(value: &ini::Spanned<String>) -> Result<bool, ParseError> {
     }
 }
 
-#[inline]
 /// Parse a [`PythonFormatString`] from an INI value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::InvalidFormatString`] if the value is not a valid format string.
+#[inline]
 pub fn as_format_string(value: ini::Spanned<String>) -> Result<PythonFormatString, ParseError> {
     let ini::Spanned { inner, span } = value;
     PythonFormatString::parse(&inner).map_err(|source| ParseError::InvalidFormatString {
@@ -176,12 +175,12 @@ pub fn as_format_string(value: ini::Spanned<String>) -> Result<PythonFormatStrin
     })
 }
 
-#[inline]
 /// Parse a compiled regex from an INI value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::InvalidRegex`] if the value is not a valid regular expression.
+#[inline]
 pub fn as_regex(value: ini::Spanned<String>) -> Result<config::Regex, ParseError> {
     let ini::Spanned { inner, span } = value;
     // let inner = inner.replace("\\\\", "\\");
@@ -195,13 +194,13 @@ pub fn as_regex(value: ini::Spanned<String>) -> Result<config::Regex, ParseError
         })
 }
 
-#[inline]
 /// Parse a list of strings from an INI value while preserving the input span.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value has no list delimiter and a single value is
 /// not allowed.
+#[inline]
 pub fn as_spanned_string_array(
     value: ini::Spanned<String>,
     allow_single_value: bool,
@@ -233,13 +232,13 @@ pub fn as_spanned_string_array(
     }
 }
 
-#[inline]
 /// Parse a list of strings from an INI value.
 ///
 /// # Errors
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value has no list delimiter and a single value is
 /// not allowed.
+#[inline]
 pub fn as_string_array(
     value: ini::Spanned<String>,
     allow_single_value: bool,
@@ -260,9 +259,9 @@ pub fn as_string_array(
     }
 }
 
+/// Treat the string literal `None` as absence.
 #[inline]
 #[must_use]
-/// Treat the string literal `None` as absence.
 pub fn as_optional(value: ini::Spanned<String>) -> Option<ini::Spanned<String>> {
     if value.as_ref() == "None" {
         None
@@ -1220,14 +1219,24 @@ mod tests {
                 FileConfig {
                     search: Some(RegexTemplate::Escaped(
                         [
-                            Value::String("**unreleased**\n**v".to_string()),
+                            Value::String(
+                                indoc::indoc! {"
+                                    **unreleased**
+                                    **v"}
+                                .to_string(),
+                            ),
                             Value::Argument("current_version".to_string()),
                             Value::String("**".to_string()),
                         ]
                         .into_iter()
                         .collect(),
                     )),
-                    replace: Some("**unreleased**\n**v{new_version}**".to_string()),
+                    replace: Some(
+                        indoc::indoc! {"
+                            **unreleased**
+                            **v{new_version}**"}
+                        .to_string(),
+                    ),
                     ..FileConfig::empty()
                 },
             )],
@@ -1269,14 +1278,24 @@ mod tests {
                 FileConfig {
                     search: Some(RegexTemplate::Escaped(
                         [
-                            Value::String("**unreleased**,\n**v".to_string()),
+                            Value::String(
+                                indoc::indoc! {"
+                                    **unreleased**,
+                                    **v"}
+                                .to_string(),
+                            ),
                             Value::Argument("current_version".to_string()),
                             Value::String("**,".to_string()),
                         ]
                         .into_iter()
                         .collect(),
                     )),
-                    replace: Some("**unreleased**,\n**v{new_version}**,".to_string()),
+                    replace: Some(
+                        indoc::indoc! {"
+                            **unreleased**,
+                            **v{new_version}**,"}
+                        .to_string(),
+                    ),
                     ..FileConfig::empty()
                 },
             )],
