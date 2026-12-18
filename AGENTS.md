@@ -101,8 +101,10 @@ carry the flags CI uses.
 
 - `task test` — run the workspace test suite (nextest).
 - `task test:fc` — run it across the feature-combination matrix, as CI does.
-- `task lint` — clippy over all targets. The workspace denies `clippy::pedantic`,
-  `unwrap_used`, `expect_used`, `panic`, and `indexing_slicing`.
+- `task lint` — clippy over all targets, then ast-grep with the rules in
+  `.ast-grep/shared` (`task lint:ast` alone). The workspace denies
+  `clippy::pedantic`, `unwrap_used`, `expect_used`, `panic`, and
+  `indexing_slicing`.
 - `task format` — rustfmt.
 - `task run -- <args>` — run the CLI.
 - `task docs` previews the documentation site in `docs/` (Hugo with the recto theme),

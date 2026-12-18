@@ -93,7 +93,13 @@ tasks:
     desc: "remove all build output: the cargo workspace, goreleaser's dist and the docs site"
     dir: "{{.ROOT_DIR}}"
     cmds:
-      - cargo clean {{.CLI_ARGS}}
+      # It cleans more than the cargo workspace, so an argument meant for cargo, such as `-p` or
+      # `--dry-run`, would narrow or fake only part of it. A command, unlike a precondition, also
+      # runs under `--force`.
+      - >-
+        test -z {{shellQuote .CLI_ARGS}} || { echo "clean takes no arguments: run \`cargo clean
+        …\` for less, or \`task --dry clean\` to preview" >&2; exit 1; }
+      - cargo clean
       # The `dist` directory `.goreleaser.yaml` names.
       - rm -rf goreleaser-dist
       - task: clean:build
@@ -152,6 +158,11 @@ tasks:
     internal: true
     cmds:
       - illumine serve --upstream http://127.0.0.1:1313 --listen 127.0.0.1:1314
+
+  cooldown:check:
+    desc: "fail if any resolved dependency is younger than the cooldown"
+    cmds:
+      - "cooldown check --sync {{.CLI_ARGS}}"
 
   outdated:
     desc: "list outdated deps (incl. new majors): adoptable now vs still in cooldown"
@@ -227,20 +238,44 @@ tasks:
       - cargo fc nextest run -P default --all-targets --no-tests warn {{.CLI_ARGS}}
 
   lint:
-    desc: "lint cargo workspace"
+    desc: "lint the workspace with clippy and ast-grep"
     cmds:
       - cargo lint --workspace --all-features {{.CLI_ARGS}}
+      - task: lint:ast
 
   lint:fc:
-    desc: "lint cargo workspace for all combinations of features"
+    desc: "lint the workspace for all combinations of features, then with ast-grep"
     cmds:
       - cargo fc lint {{.CLI_ARGS}}
+      - task: lint:ast
 
   lint:fix:
-    desc: "lint and fix cargo workspace"
+    desc: "lint and fix the workspace, then lint with ast-grep"
     aliases: [fix]
     cmds:
       - cargo fixit --workspace --all-features {{.CLI_ARGS}}
+      - task: lint:ast
+
+  lint:ast:
+    desc: "lint source structure with ast-grep"
+    cmds:
+      # Without COLORFGBG, ast-grep asks the terminal for its background color and stops listening
+      # after 20 ms; a terminal that answers later leaves the raw reply in the shell's input.
+      - COLORFGBG="${COLORFGBG:-15;0}" ast-grep scan {{.CLI_ARGS}}
+
+  ast-grep:shared:check:
+    desc: "check that .ast-grep/shared holds the rule packs mise.lock pins"
+    cmds:
+      # The tool's postinstall hook rewrites the copy from the locked release.
+      - mise install --locked github:romnn/ast-grep-rules
+      - |
+        set -e
+        status=$(git status --porcelain --untracked-files=all --ignored=matching -- .ast-grep/shared)
+        if [ -n "$status" ]; then
+          echo "$status"
+          echo "commit .ast-grep/shared together with the mise.lock that pins it" >&2
+          exit 1
+        fi
 
   lint:actions:
     desc: "lint github actions"
