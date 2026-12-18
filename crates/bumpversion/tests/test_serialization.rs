@@ -7,6 +7,7 @@ use bumpversion::{
 };
 use color_eyre::eyre;
 use indexmap::IndexMap;
+use indoc::indoc;
 use similar_asserts::assert_eq;
 use std::collections::HashMap;
 
@@ -145,12 +146,21 @@ fn test_serialize_with_newlines() -> eyre::Result<()> {
     let spec = semver_spec();
     let version = create_version(&spec, &[("major", "31"), ("minor", "0"), ("patch", "3")]);
 
-    let patterns: Vec<PythonFormatString> = vec![PythonFormatString::parse(
-        "MAJOR={major}\nMINOR={minor}\nPATCH={patch}\n",
-    )?];
+    let patterns: Vec<PythonFormatString> = vec![PythonFormatString::parse(indoc! {"
+        MAJOR={major}
+        MINOR={minor}
+        PATCH={patch}
+    "})?];
 
     let ctx: HashMap<String, String> = HashMap::new();
     let serialized = version.serialize(&patterns, &ctx)?;
-    assert_eq!(serialized, "MAJOR=31\nMINOR=0\nPATCH=3\n");
+    assert_eq!(
+        serialized,
+        indoc! {"
+            MAJOR=31
+            MINOR=0
+            PATCH=3
+        "}
+    );
     Ok(())
 }

@@ -4,8 +4,8 @@
 //! for interacting with git and other VCS backends.
 pub mod git;
 
-#[cfg(test)]
 /// Test utilities for VCS interactions.
+#[cfg(test)]
 pub mod temp;
 
 use crate::f_string::PythonFormatString;

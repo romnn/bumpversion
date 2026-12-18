@@ -63,7 +63,9 @@ indexmap = { version = "2", features = ["serde"] }
 # diagnostics
 colored = "3"
 codespan-reporting = "0"
-unindent = "0"
+
+# multiline strings
+indoc = "2"
 
 # async runtime 
 tokio.workspace = true
@@ -73,5 +75,5 @@ futures.workspace = true
 color-eyre.workspace = true
 
 rand = "0"
-indoc = "2"
 regex = "^1.11"
+unindent = "0"

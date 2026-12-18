@@ -25,8 +25,8 @@ pub struct FileChange {
 }
 
 impl FileChange {
-    #[must_use]
     /// Construct a [`FileChange`] from a finalized file config.
+    #[must_use]
     pub fn new(
         file_config: file::FinalizedFileConfig,
         components: &super::VersionComponentConfigs,
@@ -49,16 +49,16 @@ impl FileChange {
         }
     }
 
-    #[must_use]
     /// Returns `true` if this change applies to bumping `component`.
+    #[must_use]
     pub fn will_bump_component(&self, component: &str) -> bool {
         self.include_bumps
             .as_ref()
             .is_some_and(|bumps| bumps.iter().any(|c| c.as_str() == component))
     }
 
-    #[must_use]
     /// Returns `true` if this change excludes bumping `component`.
+    #[must_use]
     pub fn will_not_bump_component(&self, component: &str) -> bool {
         self.exclude_bumps
             .as_ref()

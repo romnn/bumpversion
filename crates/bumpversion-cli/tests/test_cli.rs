@@ -2,7 +2,7 @@
 
 use assert_cmd::Command;
 use color_eyre::eyre;
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 use predicates::prelude::*;
 use std::ffi::OsStr;
 use std::fs;
@@ -27,15 +27,15 @@ fn armed_repo() -> eyre::Result<tempfile::TempDir> {
     let temp = tempfile::tempdir()?;
     fs::write(
         temp.path().join(".bumpversion.toml"),
-        r#"
-[tool.bumpversion]
-current_version = "1.2.3"
-commit = true
-tag = true
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+            tag = true
 
-[[tool.bumpversion.files]]
-filename = "VERSION"
-"#,
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
     )?;
     fs::write(temp.path().join("VERSION"), "1.2.3")?;
     git_init(temp.path())?;
@@ -66,7 +66,11 @@ fn git_init(dir: &Path) -> eyre::Result<()> {
         .arg("init")
         .current_dir(dir)
         .output()?;
-    eyre::ensure!(output.status.success(), "failed to init git repo");
+    assert!(
+        output.status.success(),
+        "failed to init git repo: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     Ok(())
 }
 
@@ -188,7 +192,10 @@ fn repo_with(name: &str, contents: &str) -> eyre::Result<tempfile::TempDir> {
 fn test_config_file_flag_selects_the_file() -> eyre::Result<()> {
     let temp = repo_with(
         "custom-release.toml",
-        "[tool.bumpversion]\ncurrent_version = \"9.9.9\"\n",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "9.9.9"
+        "#},
     )?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
@@ -220,7 +227,10 @@ fn test_config_file_flag_selects_the_file() -> eyre::Result<()> {
 fn test_config_file_flag_rejects_a_missing_file() -> eyre::Result<()> {
     let temp = repo_with(
         ".bumpversion.toml",
-        "[tool.bumpversion]\ncurrent_version = \"1.2.3\"\n",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+        "#},
     )?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
@@ -254,9 +264,11 @@ fn test_config_parse_error_is_reported_with_its_location() -> eyre::Result<()> {
         .failure()
         .stderr(predicate::str::contains(".bumpversion.toml:3:13"))
         .stderr(predicate::str::contains("error: failed to parse"))
-        .stderr(predicate::str::contains(
-            "Caused by:\n  invalid format string\n  invalid format: \"v{new_version\"\n",
-        ))
+        .stderr(predicate::str::contains(indoc! {r#"
+            Caused by:
+              invalid format string
+              invalid format: "v{new_version"
+        "#}))
         .stderr(predicate::str::contains("Backtrace omitted").not());
     Ok(())
 }
@@ -266,13 +278,13 @@ fn regex_search_repo() -> eyre::Result<tempfile::TempDir> {
     let temp = tempfile::tempdir()?;
     fs::write(
         temp.path().join(".bumpversion.toml"),
-        r#"
-[tool.bumpversion]
-current_version = "1.0.0"
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.0.0"
 
-[[tool.bumpversion.files]]
-filename = "VERSION"
-"#,
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
     )?;
     fs::write(temp.path().join("VERSION"), "version = \"1.0.0\"\n")?;
     git_init(temp.path())?;
@@ -351,7 +363,10 @@ fn test_allow_dirty_does_not_enable_regex() -> eyre::Result<()> {
 fn test_tag_message_is_independent_of_tag_name() -> eyre::Result<()> {
     let temp = repo_with(
         ".bumpversion.toml",
-        "[tool.bumpversion]\ncurrent_version = \"1.0.0\"\n",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.0.0"
+        "#},
     )?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
@@ -374,7 +389,12 @@ fn test_ini_config_updates_current_version() -> eyre::Result<()> {
     let temp = tempfile::tempdir()?;
     fs::write(
         temp.path().join(".bumpversion.cfg"),
-        "[bumpversion]\ncurrent_version = 2.1.0\n\n[bumpversion:file:VERSION]\n",
+        indoc! {"
+            [bumpversion]
+            current_version = 2.1.0
+
+            [bumpversion:file:VERSION]
+        "},
     )?;
     fs::write(temp.path().join("VERSION"), "2.1.0")?;
     git_init(temp.path())?;
@@ -387,13 +407,14 @@ fn test_ini_config_updates_current_version() -> eyre::Result<()> {
 
     assert_eq!(fs::read_to_string(temp.path().join("VERSION"))?, "2.1.1");
     let config = fs::read_to_string(temp.path().join(".bumpversion.cfg"))?;
-    assert!(
-        config.contains("current_version = 2.1.1"),
-        "the INI config must record the new version, got:\n{config}"
-    );
-    assert!(
-        config.contains("[bumpversion:file:VERSION]"),
-        "the rest of the file must be preserved, got:\n{config}"
+    assert_eq!(
+        config,
+        indoc! {"
+            [bumpversion]
+            current_version = 2.1.1
+
+            [bumpversion:file:VERSION]
+        "}
     );
     Ok(())
 }
@@ -404,7 +425,10 @@ fn test_ini_config_updates_current_version() -> eyre::Result<()> {
 fn test_rust_log_env_var_is_honored() -> eyre::Result<()> {
     let temp = repo_with(
         ".bumpversion.toml",
-        "[tool.bumpversion]\ncurrent_version = \"1.2.3\"\n",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+        "#},
     )?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
@@ -424,13 +448,13 @@ fn test_rust_log_env_var_is_honored() -> eyre::Result<()> {
 fn test_parts_first_value_is_read() -> eyre::Result<()> {
     let temp = repo_with(
         ".bumpversion.toml",
-        r#"
-[tool.bumpversion]
-current_version = "1.2.3"
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
 
-[tool.bumpversion.parts.patch]
-first_value = "1"
-"#,
+            [tool.bumpversion.parts.patch]
+            first_value = "1"
+        "#},
     )?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
@@ -447,20 +471,20 @@ first_value = "1"
 fn test_parts_first_value_collapses_a_pre_release() -> eyre::Result<()> {
     let temp = repo_with(
         ".bumpversion.toml",
-        r#"
-[tool.bumpversion]
-current_version = "1.2.0-alpha.1"
-parse = '(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(\-(?P<pre_label>[a-z]+)\.(?P<pre_n>\d+))?'
-serialize = [
-  "{major}.{minor}.{patch}-{pre_label}.{pre_n}",
-  "{major}.{minor}.{patch}",
-]
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.0-alpha.1"
+            parse = '(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(\-(?P<pre_label>[a-z]+)\.(?P<pre_n>\d+))?'
+            serialize = [
+              "{major}.{minor}.{patch}-{pre_label}.{pre_n}",
+              "{major}.{minor}.{patch}",
+            ]
 
-[tool.bumpversion.parts.pre_label]
-values = ["alpha", "beta", "rc", "final"]
-optional_value = "final"
-first_value = "final"
-"#,
+            [tool.bumpversion.parts.pre_label]
+            values = ["alpha", "beta", "rc", "final"]
+            optional_value = "final"
+            first_value = "final"
+        "#},
     )?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
@@ -485,14 +509,18 @@ fn git_commit_all(dir: &Path) -> eyre::Result<()> {
             .args(["config", key, value])
             .current_dir(dir)
             .output()?;
-        eyre::ensure!(output.status.success(), "failed to configure git");
+        assert!(
+            output.status.success(),
+            "failed to configure git: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
     for args in [vec!["add", "-A"], vec!["commit", "-m", "initial commit"]] {
         let output = std::process::Command::new("git")
             .args(&args)
             .current_dir(dir)
             .output()?;
-        eyre::ensure!(
+        assert!(
             output.status.success(),
             "failed to run git {args:?}: {}",
             String::from_utf8_lossy(&output.stderr)
@@ -527,7 +555,7 @@ fn test_finalize_commits_and_tags_an_applied_bump() -> eyre::Result<()> {
         .args(["tag", "v1.2.3"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(
+    assert!(
         tag.status.success(),
         "failed to tag previous version: {}",
         String::from_utf8_lossy(&tag.stderr)
@@ -551,7 +579,11 @@ fn test_finalize_commits_and_tags_an_applied_bump() -> eyre::Result<()> {
         .args(["log", "-1", "--format=%s"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(subject.status.success(), "failed to read release commit");
+    assert!(
+        subject.status.success(),
+        "failed to read release commit: {}",
+        String::from_utf8_lossy(&subject.stderr)
+    );
     assert_eq!(
         String::from_utf8(subject.stdout)?.trim(),
         "Bump version: 1.2.3 → 1.2.4"
@@ -561,14 +593,22 @@ fn test_finalize_commits_and_tags_an_applied_bump() -> eyre::Result<()> {
         .args(["tag", "--points-at", "HEAD"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(tags.status.success(), "failed to inspect release tag");
+    assert!(
+        tags.status.success(),
+        "failed to inspect release tag: {}",
+        String::from_utf8_lossy(&tags.stderr)
+    );
     assert_eq!(String::from_utf8(tags.stdout)?.trim(), "v1.2.4");
 
     let status = std::process::Command::new("git")
         .args(["status", "--short"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(status.status.success(), "failed to inspect git status");
+    assert!(
+        status.status.success(),
+        "failed to inspect git status: {}",
+        String::from_utf8_lossy(&status.stderr)
+    );
     assert!(
         status.stdout.is_empty(),
         "finalized repository must be clean"
@@ -601,29 +641,43 @@ fn test_pre_commit_failure_has_recovery_guidance() -> eyre::Result<()> {
         .args(["tag", "v1.2.3"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(tag.status.success(), "failed to tag previous version");
+    assert!(
+        tag.status.success(),
+        "failed to tag previous version: {}",
+        String::from_utf8_lossy(&tag.stderr)
+    );
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
     cmd.current_dir(temp.path()).args(["bump", "minor"]);
     cmd.assert()
         .failure()
-        .stderr(predicate::str::contains(
-            "error: pre-commit hook failed with exit code 7\n  cd ",
-        ))
-        .stderr(predicate::str::contains("stdout:\n  check stdout"))
-        .stderr(predicate::str::contains("stderr:\n  check stderr"))
+        .stderr(predicate::str::contains(indoc! {"
+            error: pre-commit hook failed with exit code 7
+              cd "}))
+        .stderr(predicate::str::contains(indoc! {"
+            stdout:
+              check stdout"}))
+        .stderr(predicate::str::contains(indoc! {"
+            stderr:
+              check stderr"}))
         .stderr(predicate::str::contains("WARN bumpversion::hooks").not())
         .stderr(predicate::str::contains("Backtrace omitted").not())
-        .stderr(predicate::str::ends_with(
-            "Either revert them and start over, or fix the issue and run:\n\n  bumpversion finalize --allow-dirty\n",
-        ));
+        .stderr(predicate::str::ends_with(indoc! {"
+            Either revert them and start over, or fix the issue and run:
+
+              bumpversion finalize --allow-dirty
+        "}));
 
     assert_eq!(fs::read_to_string(temp.path().join("VERSION"))?, "1.3.0\n");
     let tags = std::process::Command::new("git")
         .args(["tag", "--points-at", "HEAD"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(tags.status.success(), "failed to inspect tags");
+    assert!(
+        tags.status.success(),
+        "failed to inspect tags: {}",
+        String::from_utf8_lossy(&tags.stderr)
+    );
     assert_eq!(String::from_utf8(tags.stdout)?.trim(), "v1.2.3");
     Ok(())
 }
@@ -654,25 +708,31 @@ fn test_stage_failure_has_recovery_guidance() -> eyre::Result<()> {
     cmd.current_dir(temp.path()).args(["bump", "minor"]);
     cmd.assert()
         .failure()
-        .stderr(predicate::str::contains(
-            "error: failed to stage the release files with exit code 128\n  cd ",
-        ))
+        .stderr(predicate::str::contains(indoc! {"
+            error: failed to stage the release files with exit code 128
+              cd "}))
         .stderr(predicate::str::contains("git add -- "))
-        .stderr(predicate::str::contains(
-            "stderr:\n  fatal: pathspec",
-        ))
+        .stderr(predicate::str::contains(indoc! {"
+            stderr:
+              fatal: pathspec"}))
         .stderr(predicate::str::contains("did not match any files"))
         .stderr(predicate::str::contains("Backtrace omitted").not())
-        .stderr(predicate::str::ends_with(
-            "Either revert them and start over, or fix the issue and run:\n\n  bumpversion finalize --allow-dirty\n",
-        ));
+        .stderr(predicate::str::ends_with(indoc! {"
+            Either revert them and start over, or fix the issue and run:
+
+              bumpversion finalize --allow-dirty
+        "}));
 
     assert_eq!(fs::read_to_string(temp.path().join("VERSION"))?, "1.3.0\n");
     let tags = std::process::Command::new("git")
         .args(["tag", "-l"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(tags.status.success(), "failed to inspect tags");
+    assert!(
+        tags.status.success(),
+        "failed to inspect tags: {}",
+        String::from_utf8_lossy(&tags.stderr)
+    );
     assert!(
         tags.stdout.is_empty(),
         "no tag may exist after a failed stage, found: {}",
@@ -724,7 +784,7 @@ fn test_additional_files_glob_stages_directories() -> eyre::Result<()> {
             ])
             .current_dir(temp.path())
             .output()?;
-        eyre::ensure!(
+        assert!(
             committed.status.success(),
             "failed to read committed file for {example}: {}",
             String::from_utf8_lossy(&committed.stderr)
@@ -735,7 +795,11 @@ fn test_additional_files_glob_stages_directories() -> eyre::Result<()> {
         .args(["status", "--short"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(status.status.success(), "failed to inspect git status");
+    assert!(
+        status.status.success(),
+        "failed to inspect git status: {}",
+        String::from_utf8_lossy(&status.stderr)
+    );
     assert!(
         status.stdout.is_empty(),
         "generated files must be in the bump commit: {}",
@@ -758,9 +822,11 @@ fn test_dirty_working_directory_is_reported_cleanly() -> eyre::Result<()> {
     cmd.current_dir(temp.path()).args(["bump", "patch"]);
     cmd.assert()
         .failure()
-        .stderr(predicate::str::contains(
-            "error: working directory is not clean\n\n  notes.txt\n",
-        ))
+        .stderr(predicate::str::contains(indoc! {"
+            error: working directory is not clean
+
+              notes.txt
+        "}))
         .stderr(predicate::str::contains("--allow-dirty"))
         .stderr(predicate::str::contains("Backtrace omitted").not())
         .stderr(predicate::str::contains("Location:").not());
@@ -777,9 +843,14 @@ fn test_unknown_component_shows_the_cause() -> eyre::Result<()> {
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
     cmd.current_dir(temp.path()).args(["bump", "flavor"]);
-    cmd.assert().failure().stderr(predicate::str::ends_with(
-        "error: failed to bump version\n\nCaused by:\n  invalid version component \"flavor\"\n",
-    ));
+    cmd.assert()
+        .failure()
+        .stderr(predicate::str::ends_with(indoc! {r#"
+        error: failed to bump version
+
+        Caused by:
+          invalid version component "flavor"
+    "#}));
     assert_untouched(temp.path())?;
     Ok(())
 }
@@ -791,14 +862,14 @@ fn test_unknown_component_shows_the_cause() -> eyre::Result<()> {
 fn test_hooks_run_the_whole_script() -> eyre::Result<()> {
     let temp = repo_with(
         ".bumpversion.toml",
-        r#"
-[tool.bumpversion]
-current_version = "1.0.0"
-commit = true
-tag = true
-pre_commit_hooks = ["echo pre > pre.txt"]
-post_commit_hooks = ["echo post > post.txt"]
-"#,
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.0.0"
+            commit = true
+            tag = true
+            pre_commit_hooks = ["echo pre > pre.txt"]
+            post_commit_hooks = ["echo post > post.txt"]
+        "#},
     )?;
     git_commit_all(temp.path())?;
 
@@ -839,7 +910,7 @@ fn test_pre_commit_hook_additional_file_reaches_commit() -> eyre::Result<()> {
         .args(["show", "HEAD:Cargo.lock"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(
+    assert!(
         committed_lock.status.success(),
         "failed to read committed Cargo.lock: {}",
         String::from_utf8_lossy(&committed_lock.stderr)
@@ -849,7 +920,11 @@ fn test_pre_commit_hook_additional_file_reaches_commit() -> eyre::Result<()> {
         .args(["status", "--short"])
         .current_dir(temp.path())
         .output()?;
-    eyre::ensure!(status.status.success(), "failed to inspect git status");
+    assert!(
+        status.status.success(),
+        "failed to inspect git status: {}",
+        String::from_utf8_lossy(&status.stderr)
+    );
     assert!(
         status.stdout.is_empty(),
         "hook-generated files must not remain outside the bump commit: {}",
@@ -864,14 +939,14 @@ fn test_pre_commit_hook_additional_file_reaches_commit() -> eyre::Result<()> {
 fn test_hook_sees_the_tag_being_created() -> eyre::Result<()> {
     let temp = repo_with(
         ".bumpversion.toml",
-        r#"
-[tool.bumpversion]
-current_version = "1.0.0"
-commit = true
-tag = true
-tag_name = "rel-{new_version}"
-post_commit_hooks = ['echo "$BVHOOK_NEW_VERSION_TAG" > saw.txt']
-"#,
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.0.0"
+            commit = true
+            tag = true
+            tag_name = "rel-{new_version}"
+            post_commit_hooks = ['echo "$BVHOOK_NEW_VERSION_TAG" > saw.txt']
+        "#},
     )?;
     git_commit_all(temp.path())?;
 
@@ -896,10 +971,10 @@ fn test_show_current_version() -> eyre::Result<()> {
 
     fs::write(
         &config_path,
-        r#"
-[tool.bumpversion]
-current_version = "1.2.3"
-"#,
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+        "#},
     )?;
 
     // Initialize a git repo so bumpversion doesn't complain (though show might not strict check it depending on implementation)
@@ -927,10 +1002,10 @@ fn test_show_bump_major() -> eyre::Result<()> {
 
     fs::write(
         &config_path,
-        r#"
-[tool.bumpversion]
-current_version = "1.2.3"
-"#,
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+        "#},
     )?;
 
     git_init(temp.path())?;
@@ -952,16 +1027,16 @@ fn test_values_bump_scenario() -> eyre::Result<()> {
 
     fs::write(
         &config_path,
-        r#"
-[tool.bumpversion]
-current_version = "1.0.0"
-parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)(?:-(?P<release>[a-z]+))?"
-serialize = ["{major}.{minor}.{patch}-{release}", "{major}.{minor}.{patch}"]
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.0.0"
+            parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)(?:-(?P<release>[a-z]+))?"
+            serialize = ["{major}.{minor}.{patch}-{release}", "{major}.{minor}.{patch}"]
 
-[tool.bumpversion.parts.release]
-values = ["alpha", "beta", "rc", "final"]
-optional_value = "final"
-"#,
+            [tool.bumpversion.parts.release]
+            values = ["alpha", "beta", "rc", "final"]
+            optional_value = "final"
+        "#},
     )?;
 
     git_init(temp.path())?;
@@ -980,16 +1055,16 @@ optional_value = "final"
 
     fs::write(
         &config_path,
-        r#"
-[tool.bumpversion]
-current_version = "1.0.0-alpha"
-parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)(?:-(?P<release>[a-z]+))?"
-serialize = ["{major}.{minor}.{patch}-{release}", "{major}.{minor}.{patch}"]
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.0.0-alpha"
+            parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)(?:-(?P<release>[a-z]+))?"
+            serialize = ["{major}.{minor}.{patch}-{release}", "{major}.{minor}.{patch}"]
 
-[tool.bumpversion.parts.release]
-values = ["alpha", "beta", "rc", "final"]
-optional_value = "final"
-"#,
+            [tool.bumpversion.parts.release]
+            values = ["alpha", "beta", "rc", "final"]
+            optional_value = "final"
+        "#},
     )?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
@@ -1010,13 +1085,13 @@ fn test_bump_modifies_file() -> eyre::Result<()> {
 
     fs::write(
         &config_path,
-        r#"
-[tool.bumpversion]
-current_version = "1.2.3"
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
 
-[[tool.bumpversion.files]]
-filename = "VERSION"
-"#,
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
     )?;
 
     fs::write(&source_path, "1.2.3")?;
@@ -1054,15 +1129,15 @@ fn test_bump_custom_search_replace() -> eyre::Result<()> {
 
     fs::write(
         &config_path,
-        r#"
-[tool.bumpversion]
-current_version = "1.2.3"
-search = "my-version: {current_version}"
-replace = "my-version: {new_version}"
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            search = "my-version: {current_version}"
+            replace = "my-version: {new_version}"
 
-[[tool.bumpversion.files]]
-filename = "VERSION"
-"#,
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
     )?;
 
     fs::write(&source_path, "my-version: 1.2.3")?;
@@ -1092,13 +1167,13 @@ fn test_bump_dry_run() -> eyre::Result<()> {
 
     fs::write(
         &config_path,
-        r#"
-[tool.bumpversion]
-current_version = "1.2.3"
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
 
-[[tool.bumpversion.files]]
-filename = "VERSION"
-"#,
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
     )?;
 
     let initial_content = "1.2.3";
@@ -1137,7 +1212,7 @@ fn git_stdout(dir: &Path, args: &[&str]) -> eyre::Result<String> {
         .args(args)
         .current_dir(dir)
         .output()?;
-    eyre::ensure!(
+    assert!(
         output.status.success(),
         "failed to run git {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
@@ -1152,18 +1227,15 @@ fn additional_files_repo(additional_files: &str) -> eyre::Result<tempfile::TempD
     let dir = temp.path();
     fs::write(
         dir.join(".bumpversion.toml"),
-        format!(
-            indoc! {r#"
-                [tool.bumpversion]
-                current_version = "1.2.3"
-                commit = true
-                additional_files = {}
+        formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+            additional_files = {additional_files}
 
-                [[tool.bumpversion.files]]
-                filename = "VERSION"
-            "#},
-            additional_files
-        ),
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
     )?;
     fs::write(dir.join("VERSION"), "1.2.3\n")?;
     fs::create_dir_all(dir.join("deployment/runbooks"))?;

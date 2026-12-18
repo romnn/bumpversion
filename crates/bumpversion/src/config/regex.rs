@@ -57,19 +57,19 @@ impl From<regex::Regex> for Regex {
     }
 }
 
-#[derive(thiserror::Error, Debug, PartialEq)]
 /// Errors that can occur when formatting a [`RegexTemplate`].
+#[derive(thiserror::Error, Debug, PartialEq)]
 pub enum RegexTemplateError {
-    #[error(transparent)]
     /// Required template argument is missing.
-    MissingArgument(#[from] MissingArgumentError),
     #[error(transparent)]
+    MissingArgument(#[from] MissingArgumentError),
     /// Regex compilation error.
+    #[error(transparent)]
     Regex(#[from] regex::Error),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 /// Template for producing regex patterns from format strings.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RegexTemplate {
     /// The formatted string is treated as a regex (values are escaped).
     Regex(PythonFormatString),
@@ -92,14 +92,14 @@ impl AsRef<PythonFormatString> for RegexTemplate {
 }
 
 impl RegexTemplate {
-    #[must_use]
     /// Returns `true` if this template produces a regex pattern.
+    #[must_use]
     pub fn is_regex(&self) -> bool {
         matches!(self, Self::Regex(_))
     }
 
-    #[must_use]
     /// Returns `true` if this template produces an escaped literal pattern.
+    #[must_use]
     pub fn is_escaped(&self) -> bool {
         matches!(self, Self::Escaped(_))
     }

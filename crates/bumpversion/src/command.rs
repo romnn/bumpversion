@@ -41,19 +41,28 @@ pub enum Error {
     },
 
     /// The process exited with a non-zero status code.
-    #[error(
-        "`{}` failed with code {}:\n\n--- Stdout:\n {}\n--- Stderr:\n {}",
-        command,
-        output.status.code().unwrap_or(1),
-        output.stdout,
-        output.stderr
-    )]
+    #[error("{}", failure_report(.command, .output))]
     Failed {
         /// The command that was run, rendered without its environment.
         command: String,
         /// Captured output including status, stdout, stderr.
         output: Output,
     },
+}
+
+/// Renders the message of [`Error::Failed`]: the command, its exit code and its output.
+fn failure_report(command: &str, output: &Output) -> String {
+    indoc::formatdoc! {"
+        `{command}` failed with code {code}:
+
+        --- Stdout:
+         {stdout}
+        --- Stderr:
+         {stderr}",
+        code = output.status.code().unwrap_or(1),
+        stdout = output.stdout,
+        stderr = output.stderr,
+    }
 }
 
 /// Renders a command as a shell-like invocation, without its environment.

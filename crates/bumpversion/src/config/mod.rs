@@ -30,8 +30,8 @@ pub use version::{VersionComponentConfigs, VersionComponentSpec};
 use crate::files::IoError;
 use std::path::{Path, PathBuf};
 
-#[derive(thiserror::Error, Debug)]
 /// Errors that can occur while reading or parsing configuration files.
+#[derive(thiserror::Error, Debug)]
 pub enum Error {
     /// I/O error accessing config file.
     #[error(transparent)]
@@ -41,8 +41,8 @@ pub enum Error {
     Toml {
         /// Path to the problematic config file.
         path: PathBuf,
-        #[source]
         /// Underlying parse error.
+        #[source]
         source: pyproject_toml::ParseError,
     },
     /// INI parsing error for a config file.
@@ -50,8 +50,8 @@ pub enum Error {
     Ini {
         /// Path to the problematic config file.
         path: PathBuf,
-        #[source]
         /// Underlying parse error.
+        #[source]
         source: ini::ParseError,
     },
     /// Cargo.toml parsing not yet supported or failed.
@@ -65,8 +65,8 @@ pub enum Error {
     /// Background task join error.
     #[error("failed to join spawned task")]
     Join(#[from] tokio::task::JoinError),
-    #[error(transparent)]
     /// Error reported via diagnostics emission.
+    #[error(transparent)]
     Diagnostics(#[from] crate::diagnostics::Error),
 }
 
@@ -113,8 +113,8 @@ impl ConfigFile {
         }
     }
 
-    #[must_use]
     /// Return the path of this config file.
+    #[must_use]
     pub fn path(&self) -> &Path {
         match self {
             Self::BumpversionToml(path)
@@ -180,8 +180,8 @@ impl InputFile {
         }
     }
 
-    #[must_use]
     /// Return the contained path, if this is a concrete [`InputFile::Path`].
+    #[must_use]
     pub fn as_path(&self) -> Option<&Path> {
         match self {
             Self::Path(path) => Some(path.as_path()),
@@ -190,8 +190,8 @@ impl InputFile {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// Mutable configuration collected from parsing sources, before defaults are applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     /// Global configuration settings.
     pub global: global::GlobalConfig,
@@ -201,8 +201,8 @@ pub struct Config {
     pub components: version::VersionComponentConfigs,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// Finalized configuration with defaults applied, ready for version bump operations.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FinalizedConfig {
     /// Fully resolved global configuration with defaults applied.
     pub global: global::GlobalConfigFinalized,

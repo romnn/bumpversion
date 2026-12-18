@@ -118,7 +118,7 @@ fn get_version_from_tag<'a>(
     parse_version_regex: &regex::Regex,
 ) -> Result<Option<&'a str>, regex::Error> {
     let parse_pattern = parse_version_regex.as_str();
-    let version_pattern = parse_pattern.replace("\\\\", "\\");
+    let version_pattern = parse_pattern.replace(r"\\", r"\");
     let (version_pattern, regex_flags) = extract_regex_flags(&version_pattern);
     let PythonFormatString(values) = tag_name;
 

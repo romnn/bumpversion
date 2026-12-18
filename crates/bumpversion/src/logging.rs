@@ -47,8 +47,8 @@ pub struct TracingLogger {
 }
 
 impl TracingLogger {
-    #[must_use]
     /// Create a new [`TracingLogger`] with the given maximum verbosity.
+    #[must_use]
     pub fn new(verbosity: Verbosity) -> Self {
         Self { verbosity }
     }

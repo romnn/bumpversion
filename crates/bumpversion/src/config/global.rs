@@ -120,8 +120,8 @@ pub struct GlobalConfigFinalized {
 }
 
 impl GlobalConfig {
-    #[must_use]
     /// Create an empty [`GlobalConfig`] with all options unset.
+    #[must_use]
     pub fn empty() -> Self {
         Self {
             allow_dirty: None,
