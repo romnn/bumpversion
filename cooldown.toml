@@ -1,4 +1,4 @@
-min-age = "14d"
+min-age = "7d"
 
 [global]
 # The docs site is a Hugo module, so docs/go.mod exists purely to pin the theme —
