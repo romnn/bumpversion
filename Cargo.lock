@@ -286,6 +286,7 @@ dependencies = [
  "codespan-reporting",
  "color-eyre",
  "colored",
+ "console",
  "futures",
  "indoc",
  "mimalloc",

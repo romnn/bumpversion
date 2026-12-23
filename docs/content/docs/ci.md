@@ -122,10 +122,7 @@ A build that needs the version it is producing can read it from the config, with
 ```yaml
 - id: version
   run: |
-    set -o pipefail
-    # Warnings, such as a tag mismatch, print to stdout before the
-    # value, so keep the last line.
-    version=$(bumpversion show current_version | tail -n 1)
+    version=$(bumpversion show current_version)
     echo "version=$version" >> "$GITHUB_OUTPUT"
 ```
 

@@ -49,6 +49,8 @@ tracing-subscriber = { version = "0", features = ["json", "env-filter"] }
 
 # colors and diagnostics
 colored = "3"
+# The library's diffs are colored through this crate, so it has to be the version `similar-asserts` uses.
+console = { version = "0.16", default-features = false, features = ["std"] }
 termcolor = "1"
 codespan-reporting = "0"
 

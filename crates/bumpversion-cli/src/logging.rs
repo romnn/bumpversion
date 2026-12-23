@@ -24,7 +24,18 @@ pub enum Error {
     Subscriber(#[from] tracing::subscriber::SetGlobalDefaultError),
 }
 
-/// Setup logging
+/// Whether output written to `stream` is colored.
+///
+/// [`ColorChoice::Auto`] colors a terminal only.
+pub fn use_color(color_choice: ColorChoice, stream: &impl std::io::IsTerminal) -> bool {
+    match color_choice {
+        ColorChoice::Always | ColorChoice::AlwaysAnsi => true,
+        ColorChoice::Never => false,
+        ColorChoice::Auto => stream.is_terminal(),
+    }
+}
+
+/// Sets up logging to stderr, so stdout carries only a command's output.
 ///
 /// # Errors
 /// - If the logging directive cannot be parsed.
@@ -32,7 +43,7 @@ pub enum Error {
 pub fn setup(
     log_level: Option<tracing::metadata::Level>,
     color_choice: ColorChoice,
-) -> Result<bool, Error> {
+) -> Result<(), Error> {
     let default_log_level = log_level.unwrap_or(tracing::metadata::Level::WARN);
     let default_log_directive = format!(
         "none,bumpversion={}",
@@ -71,25 +82,15 @@ pub fn setup(
         None => default_env_filter,
     };
 
-    // autodetect logging format
-    let use_color = match color_choice {
-        ColorChoice::Always | ColorChoice::AlwaysAnsi => true,
-        ColorChoice::Never => false,
-        ColorChoice::Auto => {
-            use std::io::IsTerminal;
-            std::io::stdout().is_terminal()
-        }
-    };
-
     let fmt_layer_pretty_compact = tracing_subscriber::fmt::Layer::new()
         .compact()
         .without_time()
-        .with_ansi(use_color)
-        .with_writer(std::io::stdout);
+        .with_ansi(use_color(color_choice, &std::io::stderr()))
+        .with_writer(std::io::stderr);
 
     let subscriber = tracing_subscriber::registry()
         .with(fmt_layer_pretty_compact)
         .with(env_filter);
     tracing::subscriber::set_global_default(subscriber)?;
-    Ok(use_color)
+    Ok(())
 }

@@ -52,8 +52,11 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
     let start = std::time::Instant::now();
 
     let color_choice = options.color_choice.unwrap_or(termcolor::ColorChoice::Auto);
-    let use_color = crate::logging::setup(options.log_level, color_choice)?;
+    crate::logging::setup(options.log_level, color_choice)?;
+    // The diffs in the report are colored through `console`, everything else through `colored`.
+    let use_color = crate::logging::use_color(color_choice, &std::io::stdout());
     colored::control::set_override(use_color);
+    console::set_colors_enabled(use_color);
 
     let cwd = std::env::current_dir().map_err(Error::CurrentDir)?;
     let dir = options.dir.as_deref().unwrap_or(&cwd);

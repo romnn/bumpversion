@@ -121,10 +121,14 @@ where
         }
         if let Some(diff) = diff {
             self.log(Verbosity::Low, "");
+            // The diff's styles span line breaks, so a colored line has to be reset at its end.
+            let reset = if colored::control::SHOULD_COLORIZE.should_colorize() {
+                "\x1b[0;0m"
+            } else {
+                ""
+            };
             for line in diff.lines() {
-                let mut line = format!("\t{line}");
-                line.push_str("\x1b[0;0m"); // reset all styles at end of line
-                self.log(Verbosity::Low, &line);
+                self.log(Verbosity::Low, &format!("\t{line}{reset}"));
             }
         } else {
             self.log(Verbosity::Low, &format!("{}", "\tno changes".dimmed()));
