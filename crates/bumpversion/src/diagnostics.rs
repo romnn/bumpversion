@@ -290,8 +290,11 @@ impl Printer<term::termcolor::Buffer> {
         use std::io::Write;
         let mut writer = self.writer.lock();
         writer.flush()?;
-        eprintln!("{}", String::from_utf8_lossy(writer.as_slice()));
-        Ok(())
+        writeln!(
+            std::io::stderr(),
+            "{}",
+            String::from_utf8_lossy(writer.as_slice())
+        )
     }
 }
 

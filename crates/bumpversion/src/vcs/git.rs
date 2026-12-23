@@ -43,12 +43,12 @@ pub enum Error {
     #[error(transparent)]
     InvalidTag(#[from] InvalidTagError),
 
-    /// Missing argument while formatting a template.
+    /// A template could not be rendered.
     #[error("failed to template {format_string}")]
-    MissingArgument {
-        /// Underlying missing-argument error.
+    Format {
+        /// Underlying formatting error.
         #[source]
-        source: crate::f_string::MissingArgumentError,
+        source: crate::f_string::FormatError,
         /// Template that failed to format.
         format_string: PythonFormatString,
     },
@@ -275,7 +275,7 @@ impl GitRepository {
     ) -> Result<Option<TagInfo>, Error> {
         let tag_pattern = tag_name
             .format(&[("new_version", "*")].into_iter().collect(), true)
-            .map_err(|source| Error::MissingArgument {
+            .map_err(|source| Error::Format {
                 source,
                 format_string: tag_name.clone(),
             })?;

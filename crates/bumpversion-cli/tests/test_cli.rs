@@ -2062,3 +2062,87 @@ fn test_environment_variable_that_is_not_utf8() -> eyre::Result<()> {
         .stdout("1.2.3\n");
     Ok(())
 }
+
+/// A commit or a tag that cannot be rendered stops the bump before it writes, in a dry run too.
+#[test]
+fn test_invalid_release_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
+    for (settings, error) in [
+        (
+            r#"message = "release {now:%Q}""#,
+            r#"invalid date format in "now:%Q""#,
+        ),
+        (r#"message = "{unknown}""#, r#"missing argument "unknown""#),
+        (
+            r#"tag_message = "{unknown}""#,
+            r#"missing argument "unknown""#,
+        ),
+        (
+            r#"commit_args = "--trailer 'Reviewed""#,
+            "commit_args has an unclosed quote",
+        ),
+    ] {
+        let temp = repo_with(
+            ".bumpversion.toml",
+            &formatdoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2.3"
+                commit = true
+                tag = true
+                {settings}
+
+                [[tool.bumpversion.files]]
+                filename = "VERSION"
+            "#},
+        )?;
+        let dir = temp.path();
+        fs::write(dir.join("VERSION"), "1.2.3\n")?;
+        git_commit_all(dir)?;
+
+        for args in [vec!["patch"], vec!["--dry-run", "patch"]] {
+            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                .current_dir(dir)
+                .args(args)
+                .assert()
+                .code(1)
+                .stderr(predicate::str::contains(error));
+            assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+        }
+    }
+    Ok(())
+}
+
+/// A report that cannot be printed does not stop the bump, but the command fails and says so.
+#[cfg(target_os = "linux")]
+#[test]
+fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
+    let temp = armed_repo()?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+    let full = || fs::OpenOptions::new().write(true).open("/dev/full");
+
+    for args in [vec!["show", "current_version"], vec!["-v", "patch"]] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(&args)
+            .stdout(full()?)
+            .output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
+        assert!(
+            stderr.contains("could not write to standard output"),
+            "{args:?}: {stderr}"
+        );
+    }
+    assert_eq!(git_stdout(dir, &["show", "HEAD:VERSION"])?, "1.2.4");
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+
+    // The exit code still reports an error that cannot be printed either.
+    fs::write(dir.join(".bumpversion.toml"), "[tool.bumpversion")?;
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["show", "current_version"])
+        .stderr(full()?)
+        .status()?;
+    assert_eq!(status.code(), Some(1));
+    Ok(())
+}

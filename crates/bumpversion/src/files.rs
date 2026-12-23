@@ -38,9 +38,9 @@ pub enum ReplaceVersionError {
     /// Failed to serialize a version according to the configured patterns.
     #[error(transparent)]
     Serialize(#[from] version::SerializeError),
-    /// Required template argument is missing.
+    /// A template could not be rendered.
     #[error(transparent)]
-    MissingArgument(#[from] f_string::MissingArgumentError),
+    Format(#[from] f_string::FormatError),
     /// Invalid Python-style format string.
     #[error(transparent)]
     InvalidFormatString(#[from] f_string::ParseError),

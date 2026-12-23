@@ -64,6 +64,9 @@ pub enum Error {
         /// The version string from the configuration.
         version: String,
     },
+    /// The command finished, but its output could not be printed.
+    #[error("could not write to standard output")]
+    Output(#[source] std::io::Error),
     /// Invalid command-line arguments.
     #[error(transparent)]
     Options(#[from] crate::options::Error),
@@ -148,6 +151,9 @@ impl Error {
                 "Name the component to bump, for example `bumpversion patch`, or pass --new-version."
                     .to_string(),
             ),
+            Self::Output(_) => {
+                Some("The command finished, but its output is incomplete.".to_string())
+            }
             Self::Bump(BumpError::CheckTracked(_)) => Some(
                 "No version was written yet. Commit the files git does not know, then bump again."
                     .to_string(),

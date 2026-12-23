@@ -765,9 +765,9 @@ pub enum SerializeError {
         /// List of attempted (index, format pattern) pairs.
         formats: Vec<(usize, PythonFormatString)>,
     },
-    /// A required argument for formatting was missing.
+    /// A template could not be rendered.
     #[error(transparent)]
-    MissingArgument(#[from] crate::f_string::MissingArgumentError),
+    Format(#[from] crate::f_string::FormatError),
 }
 
 /// Attempts to serialize a version with the given serialization format.

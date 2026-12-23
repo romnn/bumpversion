@@ -20,7 +20,9 @@ async fn main() -> ExitCode {
     // Every expected failure is a typed error that `report_result` renders; the
     // eyre handler is installed for panics alone.
     if let Err(error) = color_eyre::install() {
-        eprintln!("error: could not install the panic handler: {error}");
+        common::print_error(format_args!(
+            "error: could not install the panic handler: {error}\n"
+        ));
         return ExitCode::FAILURE;
     }
 
