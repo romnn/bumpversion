@@ -356,20 +356,20 @@ pub struct BumpVersion<VCS, L> {
     pub config_file: Option<config::ConfigFile>,
 }
 
-/// Apply configured version modifications to all configured files.
+/// Work out the version modifications of all configured files, without writing them.
 ///
-/// Returns a list of file paths paired with their modifications (or `None` if no changes were made).
+/// Returns a list of file paths paired with their modifications (or `None` for a file that may be
+/// missing and is).
 ///
 /// # Errors
 ///
-/// Returns [`BumpError`] if a configured file cannot be read or written, or its replacement cannot
+/// Returns [`BumpError`] if a configured file cannot be read, or its replacement cannot
 /// be rendered.
-pub async fn apply_modifications<'a, VCS, S>(
+pub async fn file_modifications<'a, VCS, S>(
     configured_files: &'a IndexMap<PathBuf, Vec<config::change::FileChange>>,
     current_version: &version::Version,
     new_version: &version::Version,
     ctx_with_new_version: &HashMap<String, String, S>,
-    dry_run: bool,
 ) -> Result<Vec<(&'a PathBuf, Option<files::Modification>)>, BumpError<VCS>>
 where
     VCS: VersionControlSystem,
@@ -391,7 +391,6 @@ where
                         &current_version,
                         &new_version,
                         &ctx_with_new_version,
-                        dry_run,
                     )
                     .await?;
                     Ok::<_, BumpError<VCS>>((path, modification))
@@ -534,27 +533,44 @@ where
                 .map_err(BumpError::CheckTracked)?;
         }
 
-        let modifications = apply_modifications(
+        let mut modifications = file_modifications(
             &configured_files,
             &current_version,
             &new_version,
             &ctx_with_new_version,
-            self.config.global.dry_run,
         )
         .await?;
+        if let Some(config_file) = &self.config_file {
+            // `[[files]]` can list the config file too, and its change comes first.
+            let listed = modifications
+                .iter()
+                .find(|(path, _)| **path == config_file.path)
+                .and_then(|(_, modification)| modification.as_ref());
+            let before = match listed {
+                Some(modification) => modification.after.clone(),
+                None => files::read(&config_file.path)
+                    .await
+                    .map_err(files::ReplaceVersionError::from)?,
+            };
+            let modification =
+                self.config_file_modification(config_file, before, &ctx_with_new_version)?;
+            modifications.push((&config_file.path, modification));
+        }
 
+        // Everything that can be wrong with the settings has come up by now, so an error from here
+        // on is a failed write, hook or git command.
+        if !self.config.global.dry_run {
+            for (path, modification) in &modifications {
+                if let Some(modification) = modification {
+                    files::write(path, &modification.after)
+                        .await
+                        .map_err(files::ReplaceVersionError::from)?;
+                }
+            }
+        }
         for (path, modification) in modifications {
             self.logger.log(Verbosity::Low, "");
             self.logger.log_modification(path, modification);
-        }
-
-        if let Some(ref config_file) = self.config_file {
-            let modification = self
-                .update_config_file(config_file, &ctx_with_new_version)
-                .await?;
-            self.logger.log(Verbosity::Low, "");
-            self.logger
-                .log_modification(&config_file.path, modification);
         }
 
         self.run_pre_commit_hooks(
@@ -779,46 +795,25 @@ where
         Ok(())
     }
 
-    /// Update the version string in the bumpversion configuration file.
+    /// Work out the new content of the bumpversion configuration file, without writing it.
     ///
-    /// Detects the file format (INI or TOML), applies version replacement using the provided
-    /// template context, and writes the file if modified (unless dry-run is enabled).
-    /// Supports:
-    /// - `.bumpversion.cfg` and `setup.cfg` (INI)
-    /// - `.bumpversion.toml` and `pyproject.toml` (TOML)
-    ///
-    /// # Arguments
-    /// * `config_file` - The configuration file variant indicating path and format.
-    /// * `ctx` - Mapping of template variables for version substitution.
-    ///
-    /// # Returns
-    /// * `Ok(Some(modification))` when the file was updated and a diff is available.
-    /// * `Ok(None)` when bumpversion does not write the format.
-    ///
-    /// # Errors
-    /// Returns `BumpError::ReplaceVersion` if the version replacement fails due to
-    /// I/O, serialization, or template errors.
-    pub async fn update_config_file<K, V>(
+    /// `before` is the content that the `current_version` is replaced in.
+    /// Returns `None` for a format that is not supported yet.
+    fn config_file_modification(
         &self,
         config_file: &config::ConfigFile,
-        ctx: &HashMap<K, V>,
-    ) -> Result<Option<files::Modification>, BumpError<VCS>>
-    where
-        K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
-        V: AsRef<str> + std::fmt::Debug,
-    {
-        let path = &config_file.path;
-        let dry_run = self.config.global.dry_run;
-        let modification = match config_file.format {
+        before: String,
+        ctx: &HashMap<String, String>,
+    ) -> Result<Option<files::Modification>, files::ReplaceVersionError> {
+        match config_file.format {
             config::ConfigFormat::SetupCfg | config::ConfigFormat::BumpversionCfg => {
-                config::ini::replace_version(path, &self.config, ctx, dry_run).await
+                config::ini::replace_version(before, &self.config, ctx).map(Some)
             }
             config::ConfigFormat::Toml => {
-                config::toml::replace_version(path, &self.config, ctx, dry_run).await
+                config::toml::replace_version(before, &self.config, ctx).map(Some)
             }
             config::ConfigFormat::CargoToml => Ok(None),
-        }?;
-        Ok(modification)
+        }
     }
 
     /// Stage the release files.

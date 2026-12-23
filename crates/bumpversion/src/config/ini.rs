@@ -5,12 +5,12 @@ use crate::{
     },
     diagnostics::{DiagnosticExt, FileId, Span},
     f_string::{self, PythonFormatString},
-    files::{self, IoError},
+    files,
 };
 use codespan_reporting::diagnostic::{Diagnostic, Label};
 use serde_ini_spanned as ini;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub use ini::value::Options;
 
@@ -748,53 +748,31 @@ fn replace_current_version(
 ///
 /// # Errors
 ///
-/// Returns [`files::ReplaceVersionError`] if the file cannot be read or written,
-/// or if the search or replace template cannot be rendered.
-pub(crate) async fn replace_version<K, V>(
-    path: &Path,
+/// Returns [`files::ReplaceVersionError`] if the search or replace
+/// template cannot be rendered.
+pub(crate) fn replace_version<K, V>(
+    before: String,
     config: &config::FinalizedConfig,
     ctx: &HashMap<K, V>,
-    dry_run: bool,
-) -> Result<Option<files::Modification>, files::ReplaceVersionError>
+) -> Result<files::Modification, files::ReplaceVersionError>
 where
     K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
     V: AsRef<str> + std::fmt::Debug,
 {
-    tracing::info!(config = ?path, "processing config file");
-
-    let as_io_error = |source: std::io::Error| -> IoError { IoError::new(source, path) };
-    let before = tokio::fs::read_to_string(path).await.map_err(as_io_error)?;
-
     let search_pattern = &config.global.search;
     let search_regex = search_pattern.format(ctx, true)?;
     let replace_pattern = &config.global.replace;
     let replacement = PythonFormatString::parse(replace_pattern)?.format(ctx, true)?;
 
     let Some(after) = replace_current_version(&before, &search_regex, &replacement) else {
-        tracing::info!(?path, "could not find current_version in the config file");
-        return Ok(Some(files::Modification {
+        tracing::info!("could not find current_version in the config file");
+        return Ok(files::Modification {
             after: before.clone(),
             before,
             replacements: vec![],
-        }));
+        });
     };
 
-    if !dry_run {
-        use tokio::io::AsyncWriteExt;
-        let file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create(false)
-            .truncate(true)
-            .open(path)
-            .await
-            .map_err(as_io_error)?;
-        let mut writer = tokio::io::BufWriter::new(file);
-        writer
-            .write_all(after.as_bytes())
-            .await
-            .map_err(as_io_error)?;
-        writer.flush().await.map_err(as_io_error)?;
-    }
     let modification = files::Modification {
         before,
         after,
@@ -805,7 +783,7 @@ where
             replace: replacement,
         }],
     };
-    Ok(Some(modification))
+    Ok(modification)
 }
 
 #[cfg(test)]

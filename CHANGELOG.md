@@ -14,4 +14,4 @@
 - **A new file that is named in both `[[files]]` and `additional_files` is committed.** The bump used to refuse it.
 - **An environment variable that is not valid UTF-8 no longer crashes every command.**
 - **An invalid date format in a template and output that cannot be written are reported as errors.** Both used to panic.
-- **A commit or tag that cannot be rendered stops the bump before it rewrites anything.** That covers `message`, `tag_name`, `tag_message` and `commit_args`. A `commit_args` with an unclosed quote used to be ignored.
+- **A template that cannot be rendered stops the bump before it rewrites anything.** That covers `message`, `tag_name`, `tag_message` and the `search` and `replace` of every file. A `commit_args` with an unclosed quote does the same and is no longer ignored.

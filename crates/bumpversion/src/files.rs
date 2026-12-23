@@ -203,38 +203,67 @@ impl Modification {
     }
 }
 
-/// Read a file at `path`, apply version replacement, and write back if changed.
-///
-/// Honors `dry_run` to skip writing. Returns `None` if file unchanged or missing (when allowed).
+/// Read the file at `path`.
 ///
 /// # Errors
 ///
-/// Returns [`ReplaceVersionError`] if the file cannot be read or written, or a configured version
-/// replacement cannot be rendered.
+/// Returns an [`IoError`] that names the file.
+pub(crate) async fn read(path: &Path) -> Result<String, IoError> {
+    let content = tokio::fs::read_to_string(path).await;
+    content.map_err(|source| IoError::new(source, path))
+}
+
+/// Replace the content of the existing file at `path`.
+///
+/// # Errors
+///
+/// Returns an [`IoError`] that names the file.
+pub(crate) async fn write(path: &Path, content: &str) -> Result<(), IoError> {
+    use tokio::io::AsyncWriteExt as _;
+
+    let as_io_error = |source: std::io::Error| IoError::new(source, path);
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)
+        .await
+        .map_err(as_io_error)?;
+    file.write_all(content.as_bytes())
+        .await
+        .map_err(as_io_error)?;
+    file.flush().await.map_err(as_io_error)
+}
+
+/// Work out the version replacements in the file at `path`, without writing them.
+///
+/// Returns `None` if the file is missing and every change allows that.
+///
+/// # Errors
+///
+/// Returns [`ReplaceVersionError`] if the file cannot be read, or a configured version replacement
+/// cannot be rendered.
 pub async fn replace_version_in_file<K, V, S>(
     path: &Path,
     changes: &[FileChange],
     current_version: &Version,
     new_version: &Version,
     ctx: &HashMap<K, V, S>,
-    dry_run: bool,
 ) -> Result<Option<Modification>, ReplaceVersionError>
 where
     K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
     V: AsRef<str> + std::fmt::Debug,
     S: std::hash::BuildHasher,
 {
-    let as_io_error = |source: std::io::Error| -> IoError { IoError::new(source, path) };
     if !path.is_file() {
         if changes.iter().all(|change| change.ignore_missing_file) {
             tracing::info!(?path, "file not found");
             return Ok(None);
         }
         let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "not found");
-        return Err(ReplaceVersionError::from(as_io_error(not_found)));
+        return Err(IoError::new(not_found, path).into());
     }
 
-    let before = tokio::fs::read_to_string(path).await.map_err(as_io_error)?;
+    let before = read(path).await?;
     let modification = replace_version(before, changes, current_version, new_version, ctx)?;
 
     if modification.before == modification.after {
@@ -248,22 +277,6 @@ where
         // return Ok(());
     }
 
-    if !dry_run {
-        use tokio::io::AsyncWriteExt;
-        let file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create(false)
-            .truncate(true)
-            .open(path)
-            .await
-            .map_err(as_io_error)?;
-        let mut writer = tokio::io::BufWriter::new(file);
-        writer
-            .write_all(modification.after.as_bytes())
-            .await
-            .map_err(as_io_error)?;
-        writer.flush().await.map_err(as_io_error)?;
-    }
     Ok(Some(modification))
 }
 

@@ -2063,7 +2063,7 @@ fn test_environment_variable_that_is_not_utf8() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A commit or a tag that cannot be rendered stops the bump before it writes, in a dry run too.
+/// A setting that cannot be used stops the bump before it writes any file, in a dry run too.
 #[test]
 fn test_invalid_release_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
     for (settings, error) in [
@@ -2079,6 +2079,13 @@ fn test_invalid_release_settings_stop_the_bump_before_it_writes() -> eyre::Resul
         (
             r#"commit_args = "--trailer 'Reviewed""#,
             "commit_args has an unclosed quote",
+        ),
+        (
+            indoc! {r#"
+                [[tool.bumpversion.files]]
+                filename = "OTHER"
+                replace = "{unknown}""#},
+            r#"missing argument "unknown""#,
         ),
     ] {
         let temp = repo_with(
@@ -2096,6 +2103,7 @@ fn test_invalid_release_settings_stop_the_bump_before_it_writes() -> eyre::Resul
         )?;
         let dir = temp.path();
         fs::write(dir.join("VERSION"), "1.2.3\n")?;
+        fs::write(dir.join("OTHER"), "1.2.3\n")?;
         git_commit_all(dir)?;
 
         for args in [vec!["patch"], vec!["--dry-run", "patch"]] {

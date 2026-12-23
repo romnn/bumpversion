@@ -1,7 +1,6 @@
 use crate::f_string::PythonFormatString;
-use crate::files::{self, IoError};
+use crate::files;
 use std::collections::HashMap;
-use std::path::Path;
 
 /// Update version in TOML document
 pub(crate) fn replace_version_of_document(
@@ -85,30 +84,16 @@ pub(crate) fn replace_version_of_document(
 // }
 
 /// Update the `current_version` key in the configuration file
-pub(crate) async fn replace_version<K, V>(
-    path: &Path,
+pub(crate) fn replace_version<K, V>(
+    before: String,
     config: &super::FinalizedConfig,
     ctx: &HashMap<K, V>,
-    // _current_version: &str,
-    // _next_version: &str,
-    dry_run: bool,
-) -> Result<Option<files::Modification>, files::ReplaceVersionError>
+) -> Result<files::Modification, files::ReplaceVersionError>
 where
     K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
     V: AsRef<str> + std::fmt::Debug,
 {
-    tracing::info!(config = ?path, "processing config file");
-
-    let as_io_error = |source: std::io::Error| IoError::new(source, path);
-
-    // if dry_run {
-    //     tracing::info!(?path, "would write to config file");
-    // } else {
-    //     tracing::info!(?path, "writing to config file");
-    // }
-
     // parse the document
-    let before = tokio::fs::read_to_string(path).await.map_err(as_io_error)?;
     let mut document = before.parse::<toml_edit::DocumentMut>()?;
 
     // let search = &config::defaults::PARSE_VERSION_REGEX; // TODO: change
@@ -136,23 +121,6 @@ where
 
     let after = document.to_string();
 
-    if !dry_run {
-        use tokio::io::AsyncWriteExt;
-        let file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create(false)
-            .truncate(true)
-            .open(path)
-            .await
-            .map_err(as_io_error)?;
-        let mut writer = tokio::io::BufWriter::new(file);
-        writer
-            .write_all(after.as_bytes())
-            .await
-            .map_err(as_io_error)?;
-        writer.flush().await.map_err(as_io_error)?;
-    }
-
     let modification = files::Modification {
         before,
         after,
@@ -163,7 +131,7 @@ where
             replace: replacement.clone(),
         }],
     };
-    Ok(Some(modification))
+    Ok(modification)
 }
 
 #[cfg(test)]
