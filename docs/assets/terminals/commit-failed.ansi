@@ -5,6 +5,6 @@ $ bumpversion patch
 [2mstderr:[0m
   lint failed
 
-The version changes are still in your working tree. Either revert them and start over, or fix the issue and run this with the commit and tag options of the bump:
+The version changes are still in your working tree. Either revert them and start over, or fix the issue and run this with the bump's options, except --current-version and --new-version:
 
   [1mbumpversion finalize --allow-dirty[0m
