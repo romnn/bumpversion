@@ -604,8 +604,7 @@ fn test_parts_first_value_collapses_a_pre_release() -> eyre::Result<()> {
 
 /// Configure a git identity and commit everything, so the repository is in the
 /// state a real bump runs against: a clean tree of tracked files. `git add
-/// --update` only stages files git already knows about, so a bump that commits
-/// cannot work in a repository that has never committed.
+/// --update` only stages files git already knows about.
 fn git_commit_all(dir: &Path) -> eyre::Result<()> {
     for (key, value) in [
         ("user.email", "test@example.com"),
@@ -1777,37 +1776,50 @@ fn test_config_above_dir_is_bumped() -> eyre::Result<()> {
 }
 
 /// A symlinked config is the file it points to: that file is rewritten and committed.
-/// Its format still follows from the name of the link, here INI for a target that would be TOML.
+/// Its format still follows from the name of the link, whatever the name of the target suggests.
 #[cfg(unix)]
 #[test]
 fn test_symlinked_config_commits_its_target() -> eyre::Result<()> {
-    let temp = tempfile::tempdir()?;
-    let dir = temp.path();
-    fs::create_dir(dir.join("settings"))?;
-    fs::write(
-        dir.join("settings/release.conf"),
-        indoc! {"
-            [bumpversion]
-            current_version = 1.2.3
-            commit = True
-        "},
-    )?;
-    std::os::unix::fs::symlink("settings/release.conf", dir.join(".bumpversion.cfg"))?;
-    git_init(dir)?;
-    git_commit_all(dir)?;
+    for (link, target, config, bumped) in [
+        (
+            ".bumpversion.cfg",
+            "settings/release.conf",
+            indoc! {"
+                [bumpversion]
+                current_version = 1.2.3
+                commit = True
+            "},
+            "current_version = 1.2.4",
+        ),
+        (
+            ".bumpversion.toml",
+            "settings/release.cfg",
+            indoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2.3"
+                commit = true
+            "#},
+            r#"current_version = "1.2.4""#,
+        ),
+    ] {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        fs::create_dir(dir.join("settings"))?;
+        fs::write(dir.join(target), config)?;
+        std::os::unix::fs::symlink(target, dir.join(link))?;
+        git_init(dir)?;
+        git_commit_all(dir)?;
 
-    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-        .current_dir(dir)
-        .arg("patch")
-        .assert()
-        .success();
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .arg("patch")
+            .assert()
+            .success();
 
-    assert_eq!(release_commit_changes(dir)?, ["M\tsettings/release.conf"]);
-    assert!(
-        git_stdout(dir, &["show", "HEAD:settings/release.conf"])?
-            .contains("current_version = 1.2.4")
-    );
-    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+        assert_eq!(release_commit_changes(dir)?, [format!("M\t{target}")]);
+        assert!(git_stdout(dir, &["show", &format!("HEAD:{target}")])?.contains(bumped));
+        assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    }
     Ok(())
 }
 

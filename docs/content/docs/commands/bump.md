@@ -17,7 +17,7 @@ A bump does these things, in order:
 2. Reads the current version with `parse`, into its components.
 3. Runs the setup hooks. A failing hook stops the bump before anything is written.
 4. Works out the new version from the component you named.
-5. Rewrites every configured file, then the config file.
+5. Rewrites every configured file, then the config file if it is in the repository.
 6. Runs the pre-commit hooks, makes the commit, creates the tag, and runs the post-commit hooks. Each
    step runs only when it is enabled.
 
