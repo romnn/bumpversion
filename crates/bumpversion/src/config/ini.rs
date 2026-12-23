@@ -547,6 +547,13 @@ pub(crate) fn parse_file_config(
     })
 }
 
+/// Whether `part` names a kind of section, such as `file` or `file (label)`.
+fn is_section_kind(part: &str) -> bool {
+    ["file", "glob", "part"]
+        .iter()
+        .any(|kind| part.starts_with(kind))
+}
+
 impl config::Config {
     /// Parse bumpversion configuration from an INI value tree.
     ///
@@ -605,12 +612,17 @@ impl config::Config {
                         config,
                     ));
                 }
-                ["bumpversion", kind, value] if kind.starts_with("part") => {
+                ["bumpversion", kind, value]
+                    if kind.starts_with("part") && !value.contains(':') =>
+                {
                     let config = parse_part_config(section)?;
                     out.components.insert(value.into(), config);
                 }
-                // The kinds are bumpversion's own, so a different first part is a misspelled one.
-                ["bumpversion", ..] | [_, "file" | "glob" | "part", _] => {
+                // The kinds are bumpversion's own, so a different name before one is misspelled.
+                [name, ref rest @ ..]
+                    if name == "bumpversion"
+                        || matches!(rest, [kind, _] if is_section_kind(kind)) =>
+                {
                     return Err(ParseError::UnknownSection {
                         name: section_name.to_string(),
                         span: section.span().clone(),

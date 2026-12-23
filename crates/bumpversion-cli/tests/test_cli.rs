@@ -2599,6 +2599,8 @@ fn test_misspelled_ini_section_stops_the_bump() -> eyre::Result<()> {
         for section in [
             "bumpversion:path:OTHER",
             "bumpverison:file:OTHER",
+            "bumpverison:file (label):OTHER",
+            "bumpversion:part:patch:",
             "bumpversion:OTHER",
         ] {
             let temp = ini_repo(config_file, section)?;
@@ -2628,6 +2630,7 @@ fn test_other_ini_sections_do_not_stop_the_bump() -> eyre::Result<()> {
     for config_file in [".bumpversion.cfg", "setup.cfg"] {
         for (section, other) in [
             ("bumpversion:file:OTHER", "1.2.4"),
+            ("bumpversion:file (label):OTHER", "1.2.4"),
             ("options.packages.find", "1.2.3"),
             ("tool:pytest", "1.2.3"),
             ("DEFAULT", "1.2.3"),

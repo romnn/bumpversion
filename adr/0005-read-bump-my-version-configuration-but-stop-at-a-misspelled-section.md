@@ -23,7 +23,7 @@ A misspelled bumpversion section in an INI file is an error and stops every comm
 A section counts as one if either is true:
 
 - Its name starts with `bumpversion:`, but it is no file, glob or part section.
-- Its name has the form `<name>:file:<path>`, `<name>:glob:<pattern>` or `<name>:part:<name>`, but does not start with `bumpversion`.
+- Its name has the form of a file, glob or part section, such as `bumpverison:file:VERSION`, but does not start with `bumpversion:`.
 
 Any other section belongs to another tool and is skipped.
 
