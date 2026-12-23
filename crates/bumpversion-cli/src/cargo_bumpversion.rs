@@ -34,7 +34,7 @@ fn cargo_subcommand_name() -> &'static str {
 /// argument is passed through untouched, which is what keeps a direct
 /// `cargo-bumpversion patch` working identically.
 ///
-/// `argv[0]` is deliberately preserved. [`Parser::parse_from`] treats the first
+/// `argv[0]` is deliberately preserved. clap treats the first
 /// element as the program name and discards it, so dropping it here would make
 /// clap silently swallow the first *real* argument — the defect that turned
 /// read-only invocations such as `cargo bumpversion show-bump major` into actual

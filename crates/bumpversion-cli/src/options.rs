@@ -402,21 +402,27 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Options {
         } else if is_from(&no_id, ValueSource::CommandLine) {
             Some(false)
         } else if is_from(id, ValueSource::EnvVariable) {
-            *flag
+            Some(matches.get_flag(id))
         } else {
             // `BUMPVERSION_NO_X=false` asks for nothing.
             matches.get_flag(&no_id).then_some(false)
         };
     }
 
-    for (id, flag) in [
-        ("no_configured_files", &mut options.no_configured_files),
-        ("dry_run", &mut options.dry_run),
-    ] {
-        if is_from(id, ValueSource::DefaultValue) {
-            *flag = None;
-        }
-    }
+    // `--commit-all` implies `--allow-dirty`, and like any flag it overrides the environment.
+    let commit_all = options.commit_all.filter(|commit_all| *commit_all);
+    let is_dirty_flag_given = is_from("allow_dirty", ValueSource::CommandLine)
+        || is_from("no_allow_dirty", ValueSource::CommandLine);
+    options.allow_dirty = if is_from("commit_all", ValueSource::CommandLine) && !is_dirty_flag_given
+    {
+        commit_all
+    } else {
+        options.allow_dirty.or(commit_all)
+    };
+
+    // These have no counterpart, so they can only be enabled.
+    options.no_configured_files = options.no_configured_files.filter(|flag| *flag);
+    options.dry_run = options.dry_run.filter(|flag| *flag);
 
     options
 }
@@ -568,10 +574,7 @@ pub fn global_cli_config(options: &Options) -> Result<bumpversion::config::Globa
         .transpose()?;
 
     let cli_overrides = bumpversion::config::GlobalConfig {
-        // `--commit-all` also overrides an `allow_dirty = false` in the config.
-        allow_dirty: options
-            .allow_dirty
-            .or(options.commit_all.filter(|commit_all| *commit_all)),
+        allow_dirty: options.allow_dirty,
         current_version: options.current_version.clone(),
         parse_version_pattern,
         serialize_version_patterns,

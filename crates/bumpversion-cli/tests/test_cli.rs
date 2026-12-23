@@ -1653,10 +1653,13 @@ fn test_flags_override_the_environment_and_the_config() -> eyre::Result<()> {
         (vec!["patch"], Some(("BUMPVERSION_TAG", "false")), false),
         (vec!["patch"], Some(("BUMPVERSION_NO_TAG", "true")), false),
         (vec!["patch"], Some(("BUMPVERSION_NO_TAG", "false")), true),
+        (vec!["patch", "--tag", "--no-tag"], None, true),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
             .current_dir(temp.path())
-            .args(["--dry-run", "-v"])
+            .env_remove("BUMPVERSION_TAG")
+            .env_remove("BUMPVERSION_NO_TAG")
+            .args(["--dry-run", "-v", "--color", "never"])
             .args(&args)
             .envs(env)
             .output()?;
@@ -1671,9 +1674,10 @@ fn test_flags_override_the_environment_and_the_config() -> eyre::Result<()> {
     Ok(())
 }
 
-/// Only an enabled `--commit-all` allows a dirty tree.
+/// `--commit-all` allows a dirty tree over the environment, while `--no-commit-all` leaves a
+/// configured `allow_dirty` in effect.
 #[test]
-fn test_disabled_commit_all_keeps_the_configured_allow_dirty() -> eyre::Result<()> {
+fn test_commit_all_flags_and_allow_dirty() -> eyre::Result<()> {
     let temp = additional_files_repo("[]")?;
     let dir = temp.path();
     let config = fs::read_to_string(dir.join(".bumpversion.toml"))?;
@@ -1685,6 +1689,14 @@ fn test_disabled_commit_all_keeps_the_configured_allow_dirty() -> eyre::Result<(
     Command::new(env!("CARGO_BIN_EXE_bumpversion"))
         .current_dir(dir)
         .args(["patch", "--no-commit-all"])
+        .assert()
+        .success();
+
+    fs::write(dir.join("notes.txt"), "changed\n")?;
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .env("BUMPVERSION_ALLOW_DIRTY", "false")
+        .args(["patch", "--commit-all"])
         .assert()
         .success();
     Ok(())

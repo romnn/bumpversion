@@ -63,10 +63,10 @@ upper snake case: `--tag-name` reads `BUMPVERSION_TAG_NAME`, and `--no-commit` r
 | `-m`, `--message <template>` | The commit message. |
 | `--commit-args <args>` | Extra arguments for `git commit`. |
 
-Each `--x` and `--no-x` pair overrides the matching config key for one run. A flag on the command line
-also overrides the environment variables of the pair. `BUMPVERSION_TAG=false` does the same as
-`BUMPVERSION_NO_TAG=true`. Without a flag or a variable, the config value stands. When both flags of a
-pair are given, `--x` wins.
+Each `--x` and `--no-x` pair overrides the matching config key for one run. Either flag
+also overrides the environment variables of the pair, and when both are given, `--x` wins. Of the
+variables, `BUMPVERSION_X` counts whether it is `true` or `false`, and `BUMPVERSION_NO_X` counts only
+when it is `true` and `BUMPVERSION_X` is not set. Without a flag or a variable, the config value stands.
 
 ## Verbosity
 
