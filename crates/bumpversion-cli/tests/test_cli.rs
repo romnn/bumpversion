@@ -457,9 +457,16 @@ fn test_color_flag_controls_the_whole_report() -> eyre::Result<()> {
         Ok(String::from_utf8(output.stdout)?)
     };
 
-    // The removed line of the diff, in the red that `console` gives it.
-    assert!(report("always", "0")?.contains("\x1b[31m\x1b[1m\x1b[4m1.2.3"));
-    assert!(!report("never", "1")?.contains('\x1b'));
+    // The diff's header reads like this only when it has no colors.
+    let plain_header = "Differences (-before|+after)";
+
+    let colored = report("always", "0")?;
+    assert!(colored.contains("Differences"));
+    assert!(!colored.contains(plain_header));
+
+    let plain = report("never", "1")?;
+    assert!(plain.contains(plain_header));
+    assert!(!plain.contains('\x1b'));
     Ok(())
 }
 

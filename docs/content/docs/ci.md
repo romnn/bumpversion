@@ -126,4 +126,5 @@ A build that needs the version it is producing can read it from the config, with
     echo "version=$version" >> "$GITHUB_OUTPUT"
 ```
 
-Downstream steps then use `${{ steps.version.outputs.version }}`.
+Downstream steps then use `${{ steps.version.outputs.version }}`. A project with an INI config has to
+keep only the last line, as [Inspecting values]({{< ref "/docs/commands/show.md#show" >}}) shows.
