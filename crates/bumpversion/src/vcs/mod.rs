@@ -78,6 +78,14 @@ pub trait VersionControlSystem {
     where
         P: AsRef<std::ffi::OsStr>;
 
+    /// Fail unless every one of `files` is tracked.
+    fn check_tracked<P>(
+        &self,
+        files: impl IntoIterator<Item = P>,
+    ) -> impl Future<Output = Result<(), Self::Error>>
+    where
+        P: AsRef<std::ffi::OsStr>;
+
     /// Stage every change at the given paths, including untracked files.
     ///
     /// A directory is staged recursively, so new, renamed, and deleted files below it are all

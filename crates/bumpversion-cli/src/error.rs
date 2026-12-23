@@ -109,7 +109,12 @@ impl Error {
                 hooks::Error::Command(command) => Some(command),
                 hooks::Error::Shell(_) => None,
             },
-            Self::Bump(BumpError::Add(git) | BumpError::Commit(git) | BumpError::Tag(git))
+            Self::Bump(
+                BumpError::CheckTracked(git)
+                | BumpError::Add(git)
+                | BumpError::Commit(git)
+                | BumpError::Tag(git),
+            )
             | Self::Git(git) => match git {
                 git::Error::CommandFailed(command) => Some(command),
                 _ => None,
@@ -140,6 +145,10 @@ impl Error {
             }
             Self::MissingComponent => Some(
                 "Name the component to bump, for example `bumpversion patch`, or pass --new-version."
+                    .to_string(),
+            ),
+            Self::Bump(BumpError::CheckTracked(_)) => Some(
+                "No version was written yet. Commit the files git does not know, then bump again."
                     .to_string(),
             ),
             Self::Bump(BumpError::PreCommitHook(_) | BumpError::Add(_) | BumpError::Commit(_)) => {

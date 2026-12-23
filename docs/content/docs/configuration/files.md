@@ -124,8 +124,8 @@ additional_files = ["Cargo.lock", "CHANGELOG.md"]
 - Each entry is staged with `git add`, so modified, deleted, new and renamed files under it are all
   committed. `bumpversion` stages nothing outside the listed paths, and ignored files are skipped. A file that is already staged goes into the commit too.
 - The files from `[[files]]` entries and the config file are staged with `git add --update`, which
-  needs files git already tracks. An untracked one fails the bump at that step with
-  `failed to stage the release files`, so commit them before the first bump.
+  needs files git already tracks. When one is untracked, a bump that commits stops before it
+  rewrites anything, so commit them before the first bump.
 
 For a Rust project, the [Cargo.lock example]({{< ref "/docs/rust.md#keeping-cargolock-in-the-release-commit" >}})
 shows the whole pattern: a hook that refreshes the lockfile, and the entry that stages it.
