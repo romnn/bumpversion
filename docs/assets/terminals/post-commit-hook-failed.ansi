@@ -5,4 +5,4 @@ $ bumpversion patch
 [2mstderr:[0m
   cannot reach the release webhook
 
-The release commit and tag were already created. Only the hook failed.
+The bump itself is complete. Only the hook failed.

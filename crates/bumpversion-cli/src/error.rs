@@ -170,7 +170,7 @@ impl Error {
                     .to_string(),
             ),
             Self::Bump(BumpError::PostCommitHook(_)) => Some(
-                "The release commit and tag were already created. Only the hook failed.".to_string(),
+                "The bump itself is complete. Only the hook failed.".to_string(),
             ),
             Self::Bump(BumpError::MissingPreviousVersion) => Some(
                 "finalize takes the previous version from the latest tag, and the repository has none."
