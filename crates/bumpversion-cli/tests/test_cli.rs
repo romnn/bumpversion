@@ -941,7 +941,7 @@ fn test_dirty_working_directory_is_reported_cleanly() -> eyre::Result<()> {
     Ok(())
 }
 
-/// An untracked release file cannot be staged, so the bump stops before it writes anything.
+/// Untracked release files stop a bump that commits before it writes anything.
 #[test]
 fn test_untracked_release_files_stop_the_bump_before_it_writes() -> eyre::Result<()> {
     let temp = armed_repo()?;
@@ -955,13 +955,13 @@ fn test_untracked_release_files_stop_the_bump_before_it_writes() -> eyre::Result
         .assert()
         .failure()
         .stderr(predicate::str::contains(
-            "error: the release files cannot be staged with exit code 128",
+            "error: failed to find every release file in git",
         ))
         .stderr(predicate::str::contains(".bumpversion.toml' did not match"))
         .stderr(predicate::str::contains("VERSION' did not match"))
         .stderr(predicate::str::ends_with(indoc! {"
 
-            No file was rewritten. Commit the files git does not know, then bump again.
+            No version was written yet. Commit the files git does not know, then bump again.
         "}));
     assert_untouched(temp.path())?;
 

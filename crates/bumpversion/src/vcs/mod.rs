@@ -78,8 +78,8 @@ pub trait VersionControlSystem {
     where
         P: AsRef<std::ffi::OsStr>;
 
-    /// Fail if [`add`](Self::add) could not stage `files`, without staging anything.
-    fn check_add<P>(
+    /// Fail unless every one of `files` is tracked.
+    fn check_tracked<P>(
         &self,
         files: impl IntoIterator<Item = P>,
     ) -> impl Future<Output = Result<(), Self::Error>>

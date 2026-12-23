@@ -273,11 +273,11 @@ where
     /// An `additional_files` entry could not be resolved.
     #[error("failed to resolve additional_files")]
     AdditionalFiles(#[source] crate::files::GlobError),
-    /// The release files cannot be staged, for example because one is not tracked.
+    /// The repository does not track every file that holds the version.
     ///
     /// No version was written yet.
-    #[error("the release files cannot be staged")]
-    CheckAdd(#[source] VCS::Error),
+    #[error("failed to find every release file in git")]
+    CheckTracked(#[source] VCS::Error),
     /// Staging the release files failed.
     ///
     /// The version changes are still in the working tree.
@@ -450,12 +450,12 @@ where
 
         let configured_files = Arc::new(configured_files);
 
-        // Checked before the first write, so that staging cannot stop the bump halfway.
+        // Only changes to tracked files are staged, so an untracked one would stop the bump halfway.
         if self.config.global.commit && !self.config.global.dry_run {
             self.repo
-                .check_add(self.version_files(&configured_files))
+                .check_tracked(self.version_files(&configured_files))
                 .await
-                .map_err(BumpError::CheckAdd)?;
+                .map_err(BumpError::CheckTracked)?;
         }
 
         let modifications = apply_modifications(

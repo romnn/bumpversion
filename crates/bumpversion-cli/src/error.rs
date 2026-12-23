@@ -110,7 +110,7 @@ impl Error {
                 hooks::Error::Shell(_) => None,
             },
             Self::Bump(
-                BumpError::CheckAdd(git)
+                BumpError::CheckTracked(git)
                 | BumpError::Add(git)
                 | BumpError::Commit(git)
                 | BumpError::Tag(git),
@@ -147,8 +147,8 @@ impl Error {
                 "Name the component to bump, for example `bumpversion patch`, or pass --new-version."
                     .to_string(),
             ),
-            Self::Bump(BumpError::CheckAdd(_)) => Some(
-                "No file was rewritten. Commit the files git does not know, then bump again."
+            Self::Bump(BumpError::CheckTracked(_)) => Some(
+                "No version was written yet. Commit the files git does not know, then bump again."
                     .to_string(),
             ),
             Self::Bump(BumpError::PreCommitHook(_) | BumpError::Add(_) | BumpError::Commit(_)) => {

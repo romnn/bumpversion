@@ -340,23 +340,24 @@ impl VersionControlSystem for GitRepository {
         P: AsRef<std::ffi::OsStr>,
     {
         let mut cmd = Command::new("git");
-        cmd.arg("add")
-            .arg("--update")
+        cmd.args(["--literal-pathspecs", "add", "--update", "--"])
             .args(files)
             .current_dir(&self.path);
         let _add_output = run_command(&mut cmd).await?;
         Ok(())
     }
 
-    async fn check_add<P>(&self, files: impl IntoIterator<Item = P>) -> Result<(), Error>
+    async fn check_tracked<P>(&self, files: impl IntoIterator<Item = P>) -> Result<(), Error>
     where
         P: AsRef<std::ffi::OsStr>,
     {
+        // `git add --dry-run` is no check: before Git 2.45, `--update` skips an untracked file
+        // without an error.
         let mut cmd = Command::new("git");
-        cmd.args(["add", "--dry-run", "--update"])
+        cmd.args(["--literal-pathspecs", "ls-files", "--error-unmatch", "--"])
             .args(files)
             .current_dir(&self.path);
-        let _add_output = run_command(&mut cmd).await?;
+        let _tracked_files = run_command(&mut cmd).await?;
         Ok(())
     }
 
