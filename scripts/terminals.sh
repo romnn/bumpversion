@@ -125,7 +125,7 @@ capture release "bumpversion patch" "git grep 1.4.3" "git log --oneline -1" "git
 # looks the same as the manifest's.
 setup simple
 capture dry-run "bumpversion --dry-run --verbose patch"
-elide dry-run "[/tmp/widget/.bumpversion.toml]" "[pre-commit]"
+elide dry-run "[/tmp/widget/.bumpversion.toml]" "[commit]"
 
 # Bumping: the start of the report with the components under each version.
 setup simple

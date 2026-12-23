@@ -1040,6 +1040,30 @@ fn test_pre_commit_hook_additional_file_reaches_commit() -> eyre::Result<()> {
     Ok(())
 }
 
+/// The report has a section for each stage with hooks, and none for the others.
+#[test]
+fn test_report_leaves_out_stages_without_hooks() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.0.0"
+            pre_commit_hooks = ["echo pre"]
+        "#},
+    )?;
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
+    cmd.current_dir(temp.path())
+        .args(["--dry-run", "-vv", "patch"]);
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("[pre-commit]"))
+        .stdout(predicate::str::contains("running echo pre"))
+        .stdout(predicate::str::contains("[setup]").not())
+        .stdout(predicate::str::contains("[post-commit]").not());
+    Ok(())
+}
+
 /// `BVHOOK_NEW_VERSION_TAG` carried the tag already on the repository instead of
 /// the one the bump was about to create.
 #[test]
