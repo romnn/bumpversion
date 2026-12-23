@@ -111,6 +111,10 @@ None of the four config files has a usable section. Run in the repository root, 
 
 A tracked file has uncommitted changes. Commit them, or pass `--allow-dirty`.
 
+### `the release needs files that git does not track`
+
+The config file or a configured file is untracked or ignored. Commit the files the message lists, then bump again.
+
 ### `missing version component to bump`
 
 No component was named. Name one, such as `patch`, or pass `--new-version`.

@@ -941,6 +941,37 @@ fn test_dirty_working_directory_is_reported_cleanly() -> eyre::Result<()> {
     Ok(())
 }
 
+/// Git cannot stage a file it does not track, so a bump that commits refuses to start.
+/// It used to rewrite every file first and fail afterwards.
+#[test]
+fn test_untracked_release_files_are_refused_before_the_bump() -> eyre::Result<()> {
+    let temp = armed_repo()?;
+
+    // An ignored file cannot be staged either.
+    fs::write(temp.path().join(".gitignore"), "VERSION\n")?;
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
+    cmd.current_dir(temp.path()).args(["bump", "patch"]);
+    cmd.assert().failure().stderr(indoc! {"
+        error: the release needs files that git does not track
+
+          .bumpversion.toml
+          VERSION
+
+        Nothing was changed. Commit these files first, then bump again.
+    "});
+    assert_untouched(temp.path())?;
+
+    // Without a commit, nothing has to be staged.
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(temp.path())
+        .args(["bump", "patch", "--no-commit", "--no-tag"])
+        .assert()
+        .success();
+    assert_eq!(fs::read_to_string(temp.path().join("VERSION"))?, "1.2.4");
+    Ok(())
+}
+
 /// An error without a command behind it shows what failed and why, one cause per
 /// line.
 #[test]

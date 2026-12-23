@@ -52,6 +52,12 @@ pub enum Error {
         /// The files with uncommitted changes, relative to the repository.
         files: Vec<PathBuf>,
     },
+    /// The release commit would hold files that git does not track.
+    #[error("the release needs files that git does not track")]
+    Untracked {
+        /// The untracked files, relative to the repository.
+        files: Vec<PathBuf>,
+    },
     /// Neither a subcommand nor a positional argument names the component to bump.
     #[error("missing version component to bump")]
     MissingComponent,
@@ -123,6 +129,9 @@ impl Error {
         match self {
             Self::Dirty { .. } => Some(
                 "Commit or stash these changes, or pass --allow-dirty to bump anyway.".to_string(),
+            ),
+            Self::Untracked { .. } => Some(
+                "Nothing was changed. Commit these files first, then bump again.".to_string(),
             ),
             Self::ConfigNotFound { dir } => {
                 let candidates: Vec<String> = config::config_file_locations(dir)
@@ -230,7 +239,7 @@ pub fn render(error: &Error) -> String {
 
     let mut sections = vec![head];
 
-    if let Error::Dirty { files } = error {
+    if let Error::Dirty { files } | Error::Untracked { files } = error {
         let files: Vec<String> = files
             .iter()
             .map(|file| file.display().to_string().cyan().to_string())

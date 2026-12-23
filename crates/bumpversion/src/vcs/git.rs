@@ -359,6 +359,25 @@ impl VersionControlSystem for GitRepository {
         Ok(())
     }
 
+    async fn untracked_files<P>(
+        &self,
+        files: impl IntoIterator<Item = P>,
+    ) -> Result<Vec<PathBuf>, Error>
+    where
+        P: AsRef<std::ffi::OsStr>,
+    {
+        let mut cmd = Command::new("git");
+        cmd.args(["--literal-pathspecs", "ls-files", "--others", "-z", "--"])
+            .args(files)
+            .current_dir(&self.path);
+        let output = run_command(&mut cmd).await?;
+        Ok(output
+            .stdout
+            .split_terminator('\0')
+            .map(PathBuf::from)
+            .collect())
+    }
+
     async fn dirty_files(&self) -> Result<Vec<PathBuf>, Error> {
         let mut cmd = Command::new("git");
         cmd.args(["status", "-u", "--porcelain"])
