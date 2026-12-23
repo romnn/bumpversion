@@ -127,4 +127,5 @@ A build that needs the version it is producing can read it from the config, with
 ```
 
 Downstream steps then use `${{ steps.version.outputs.version }}`. A project with an INI config has to
-keep only the last line, as [Inspecting values]({{< ref "/docs/commands/show.md#show" >}}) shows.
+start the script with `set -o pipefail` and pipe the output through `tail -n 1`, because
+[the INI reader prints to stdout too]({{< ref "/docs/configuration/formats.md#ini" >}}).
