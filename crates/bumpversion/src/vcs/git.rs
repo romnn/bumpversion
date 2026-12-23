@@ -169,11 +169,13 @@ impl GitRepository {
     /// Returns [`Error::CommandFailed`] if git cannot be run or this is not a repository.
     pub async fn contains(&self, file: &Path) -> Result<bool, Error> {
         let mut cmd = Command::new("git");
-        cmd.args(["rev-parse", "--show-toplevel"])
+        cmd.args(["rev-parse", "--show-cdup"])
             .current_dir(&self.path);
         let output = run_command(&mut cmd).await?;
-        // Canonical like `file`, because git spells a Windows path in its own way.
-        let root = Path::new(output.stdout.trim_end_matches(['\r', '\n'])).canonicalize();
+        // The way up to the root, such as `../../`.
+        // It is an absolute path if `GIT_WORK_TREE` names a tree that the directory is not in.
+        let to_root = output.stdout.trim_end_matches(['\r', '\n']);
+        let root = self.path.join(to_root).canonicalize();
         Ok(root.is_ok_and(|root| file.starts_with(root)))
     }
 
