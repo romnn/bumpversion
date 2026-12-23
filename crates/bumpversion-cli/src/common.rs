@@ -41,12 +41,12 @@ async fn check_is_dirty(
     Ok(())
 }
 
-/// Return the config file if the release rewrites and commits it.
+/// Return the config file if it belongs to the repository, and warn otherwise.
 ///
 /// A config outside the repository only supplies settings.
 ///
 /// # Errors
-/// Returns [`Error::Git`] if git cannot tell which repository a directory is in.
+/// Returns [`Error::Git`] if git cannot tell where the repository starts.
 async fn release_config_file(
     repo: &GitRepository,
     config_file: config::ConfigFile,

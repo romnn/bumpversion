@@ -86,7 +86,7 @@ pub enum ConfigFormat {
 /// A configuration file and its format.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ConfigFile {
-    /// The format, which follows from the name the file was given by.
+    /// The format, chosen by the name the file was given by, before symlinks are resolved.
     pub format: ConfigFormat,
     /// The path of the file.
     pub path: PathBuf,

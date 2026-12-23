@@ -67,7 +67,7 @@ The report is made of these blocks, in order:
 - **One block per file**, headed by the file's path. It shows each replacement, as the template and
   the value it rendered to, and then a diff. A file that did not change says `no changes`. The config
   file is listed too, even though it is not in `[[tool.bumpversion.files]]`, because its
-  `current_version` is always updated.
+  `current_version` is updated too.
 - **`[setup]`**, **`[pre-commit]`** and **`[post-commit]`**: the hooks that would run. A stage without
   hooks has no block.
 - **`[commit]`**: every file that would be staged, then the commit message.

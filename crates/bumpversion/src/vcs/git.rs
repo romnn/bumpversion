@@ -161,32 +161,20 @@ pub static BRANCH_NAME_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
-/// The top level of the working tree that `dir` is in, as git spells it.
-async fn top_level(dir: &Path) -> Result<String, crate::command::Error> {
-    let mut cmd = Command::new("git");
-    cmd.args(["rev-parse", "--show-toplevel"]).current_dir(dir);
-    Ok(run_command(&mut cmd).await?.stdout)
-}
-
 impl GitRepository {
-    /// Whether `file` is in the working tree of this repository.
-    ///
-    /// A file in a submodule or in another repository is not.
+    /// Whether the canonical path `file` is below the root of the working tree.
     ///
     /// # Errors
     ///
     /// Returns [`Error::CommandFailed`] if git cannot be run or this is not a repository.
     pub async fn contains(&self, file: &Path) -> Result<bool, Error> {
-        let Some(dir) = file.parent() else {
-            return Ok(false);
-        };
-        let own = top_level(&self.path).await?;
-        match top_level(dir).await {
-            Ok(other) => Ok(own == other),
-            // The directory is in no working tree at all.
-            Err(crate::command::Error::Failed { .. }) => Ok(false),
-            Err(err) => Err(err.into()),
-        }
+        // Prints `../` for every level between the root and the current directory.
+        let mut cmd = Command::new("git");
+        cmd.args(["rev-parse", "--show-cdup"])
+            .current_dir(&self.path);
+        let levels = run_command(&mut cmd).await?.stdout.matches("../").count();
+        let root = self.path.ancestors().nth(levels);
+        Ok(root.is_some_and(|root| file.starts_with(root)))
     }
 
     /// Returns a dictionary containing revision information.

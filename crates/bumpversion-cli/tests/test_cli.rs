@@ -1772,6 +1772,7 @@ fn test_config_above_dir_is_bumped() -> eyre::Result<()> {
         release_commit_changes(dir)?,
         ["M\tpackages/widget/VERSION", "M\trelease.toml"]
     );
+    assert!(git_stdout(dir, &["show", "HEAD:release.toml"])?.contains(r#""1.2.4""#));
     Ok(())
 }
 
@@ -1802,6 +1803,7 @@ fn test_symlinked_config_commits_its_target() -> eyre::Result<()> {
         .success();
 
     assert_eq!(release_commit_changes(dir)?, ["M\tsettings/release.conf"]);
+    assert!(git_stdout(dir, &["show", "HEAD:settings/release.conf"])?.contains(r#""1.2.4""#));
     assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
     Ok(())
 }
