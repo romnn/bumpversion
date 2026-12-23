@@ -168,13 +168,13 @@ impl GitRepository {
     ///
     /// Returns [`Error::CommandFailed`] if git cannot be run or this is not a repository.
     pub async fn contains(&self, file: &Path) -> Result<bool, Error> {
-        // Prints `../` for every level between the root and the current directory.
         let mut cmd = Command::new("git");
-        cmd.args(["rev-parse", "--show-cdup"])
+        cmd.args(["rev-parse", "--show-toplevel"])
             .current_dir(&self.path);
-        let levels = run_command(&mut cmd).await?.stdout.matches("../").count();
-        let root = self.path.ancestors().nth(levels);
-        Ok(root.is_some_and(|root| file.starts_with(root)))
+        let output = run_command(&mut cmd).await?;
+        // Canonical like `file`, because git spells a Windows path in its own way.
+        let root = Path::new(output.stdout.trim_end_matches(['\r', '\n'])).canonicalize();
+        Ok(root.is_ok_and(|root| file.starts_with(root)))
     }
 
     /// Returns a dictionary containing revision information.
