@@ -133,9 +133,9 @@ impl Error {
             Self::ConfigNotFound { dir } => {
                 let candidates: Vec<String> = config::config_file_locations(dir)
                     // `Cargo.toml` is a candidate the library does not read yet.
-                    .filter(|file| !matches!(file, config::ConfigFile::CargoToml(_)))
+                    .filter(|file| file.format != config::ConfigFormat::CargoToml)
                     .filter_map(|file| {
-                        let name = file.path().file_name()?;
+                        let name = file.path.file_name()?;
                         Some(name.to_string_lossy().into_owned())
                     })
                     .collect();

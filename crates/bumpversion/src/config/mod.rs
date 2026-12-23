@@ -70,74 +70,59 @@ pub enum Error {
     Diagnostics(#[from] crate::diagnostics::Error),
 }
 
-/// Enumeration of recognized configuration file types for bumpversion.
-/// Supported configuration file types and their paths.
+/// How a configuration file is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ConfigFormat {
+    /// TOML with a `[tool.bumpversion]` table, as in `.bumpversion.toml` and `pyproject.toml`.
+    Toml,
+    /// INI with a `[bumpversion]` section, as in `.bumpversion.cfg`.
+    BumpversionCfg,
+    /// INI in the layout of `setup.cfg`.
+    SetupCfg,
+    /// `Cargo.toml`, which is not read yet.
+    CargoToml,
+}
+
+/// A configuration file and its format.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ConfigFile {
-    // A `bumpversion.toml` configuration file (TOML)
-    /// `.bumpversion.toml` file.
-    BumpversionToml(PathBuf),
-    // A `pyproject.toml` configuration file (TOML)
-    /// `pyproject.toml` file.
-    PyProject(PathBuf),
-    // A `bumpverison.cfg` configuration file (ini)
-    /// `bumpversion.cfg` INI config.
-    BumpversionCfg(PathBuf),
-    // A `setup.cfg` configuration file (ini)
-    /// `setup.cfg` INI config.
-    SetupCfg(PathBuf),
-    // A `Cargo.toml` configuration file (TOML)
-    /// `Cargo.toml` file for workspace/package metadata.
-    CargoToml(PathBuf),
+pub struct ConfigFile {
+    /// The format, chosen by the name the file was given by, before symlinks are resolved.
+    pub format: ConfigFormat,
+    /// The path of the file.
+    pub path: PathBuf,
 }
 
 impl ConfigFile {
-    /// Classify an explicitly named config file by its file name.
+    /// Classify a config file by its file name.
     ///
-    /// Discovery infers the format from the fixed candidate names, but a path
-    /// given with `--config-file` can be called anything, so the format has to be
-    /// derived here. A `.cfg` extension means the INI layout; anything else is
-    /// read as TOML with a `[tool.bumpversion]` table, which is the format a file
-    /// named for this tool would use.
+    /// A path given with `--config-file` can be called anything.
+    /// A `.cfg` or `.ini` extension means the INI layout; anything else is read as TOML with a
+    /// `[tool.bumpversion]` table, which is the format a file named for this tool would use.
     #[must_use]
-    pub fn from_path(path: &Path) -> Self {
-        let path_buf = path.to_path_buf();
-        match path.file_name().and_then(std::ffi::OsStr::to_str) {
-            Some("pyproject.toml") => Self::PyProject(path_buf),
-            Some("setup.cfg") => Self::SetupCfg(path_buf),
-            Some("Cargo.toml") => Self::CargoToml(path_buf),
+    pub fn from_path(path: PathBuf) -> Self {
+        let format = match path.file_name().and_then(std::ffi::OsStr::to_str) {
+            Some("setup.cfg") => ConfigFormat::SetupCfg,
+            Some("Cargo.toml") => ConfigFormat::CargoToml,
             _ => match path.extension().and_then(std::ffi::OsStr::to_str) {
-                Some("cfg" | "ini") => Self::BumpversionCfg(path_buf),
-                _ => Self::BumpversionToml(path_buf),
+                Some("cfg" | "ini") => ConfigFormat::BumpversionCfg,
+                _ => ConfigFormat::Toml,
             },
-        }
-    }
-
-    /// Return the path of this config file.
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        match self {
-            Self::BumpversionToml(path)
-            | Self::PyProject(path)
-            | Self::BumpversionCfg(path)
-            | Self::SetupCfg(path)
-            | Self::CargoToml(path) => path.as_ref(),
-        }
+        };
+        Self { format, path }
     }
 }
 
 /// Return the list of config files to search in `dir` in order.
-///
-/// Yields each candidate `ConfigFile` type with its expected path.
 pub fn config_file_locations(dir: &Path) -> impl Iterator<Item = ConfigFile> + use<'_> {
     [
-        ConfigFile::BumpversionToml(dir.join(".bumpversion.toml")),
-        ConfigFile::BumpversionCfg(dir.join(".bumpversion.cfg")),
-        ConfigFile::PyProject(dir.join("pyproject.toml")),
-        ConfigFile::SetupCfg(dir.join("setup.cfg")),
-        ConfigFile::CargoToml(dir.join("Cargo.toml")),
+        ".bumpversion.toml",
+        ".bumpversion.cfg",
+        "pyproject.toml",
+        "setup.cfg",
+        "Cargo.toml",
     ]
     .into_iter()
+    .map(|name| ConfigFile::from_path(dir.join(name)))
 }
 
 /// Merge one configuration value into another.

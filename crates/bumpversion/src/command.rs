@@ -112,12 +112,22 @@ pub fn check_exit_status(cmd: &Command, output: &async_process::Output) -> Resul
 /// # Errors
 /// Returns `Error::Io` for I/O failures or `Error::Failed` for non-zero exits.
 pub async fn run_command(cmd: &mut Command) -> Result<Output, Error> {
+    Ok(run_command_raw(cmd).await?.into())
+}
+
+/// Execute the given command like [`run_command`], and return its output as the bytes it wrote.
+///
+/// A path is only intact in this form: [`Output`] replaces what is not valid UTF-8.
+///
+/// # Errors
+/// Returns `Error::Io` for I/O failures or `Error::Failed` for non-zero exits.
+pub async fn run_command_raw(cmd: &mut Command) -> Result<async_process::Output, Error> {
     let output = cmd.output().await.map_err(|source| Error::Io {
         command: display_command(cmd),
         source,
     })?;
     check_exit_status(cmd, &output)?;
-    Ok(output.into())
+    Ok(output)
 }
 
 #[cfg(test)]

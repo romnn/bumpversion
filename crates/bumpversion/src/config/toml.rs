@@ -101,16 +101,6 @@ where
 
     let as_io_error = |source: std::io::Error| IoError::new(source, path);
 
-    let extension = path.extension().and_then(|ext| ext.to_str());
-
-    if extension.is_some_and(|ext| !ext.eq_ignore_ascii_case("toml")) {
-        tracing::warn!(
-            "cannot update TOML config file with extension {:?}",
-            extension.unwrap_or_default()
-        );
-        return Ok(None);
-    }
-
     // if dry_run {
     //     tracing::info!(?path, "would write to config file");
     // } else {

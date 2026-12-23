@@ -17,7 +17,7 @@ glob = "packages/*/package.json"
 ```
 
 An entry names exactly one of `filename` or `glob`. Naming both, or neither, is a configuration error,
-and the run fails. The config file is always rewritten and committed, so it is never listed.
+and the run fails. The `current_version` in the config file is updated without an entry for it.
 
 ## What gets replaced
 
@@ -123,7 +123,7 @@ additional_files = ["Cargo.lock", "CHANGELOG.md"]
   committed too. List a narrower path or a glob to avoid that.
 - Each entry is staged with `git add`, so modified, deleted, new and renamed files under it are all
   committed. `bumpversion` stages nothing outside the listed paths, and ignored files are skipped. A file that is already staged goes into the commit too.
-- The files from `[[files]]` entries and the config file are staged with `git add --update`, which
+- The files from `[[files]]` entries and a config file in the repository are staged with `git add --update`, which
   needs files git already tracks. When one is untracked, a bump that commits stops before it
   rewrites anything, so commit them before the first bump.
 

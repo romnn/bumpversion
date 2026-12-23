@@ -604,8 +604,7 @@ fn test_parts_first_value_collapses_a_pre_release() -> eyre::Result<()> {
 
 /// Configure a git identity and commit everything, so the repository is in the
 /// state a real bump runs against: a clean tree of tracked files. `git add
-/// --update` only stages files git already knows about, so a bump that commits
-/// cannot work in a repository that has never committed.
+/// --update` only stages files git already knows about.
 fn git_commit_all(dir: &Path) -> eyre::Result<()> {
     for (key, value) in [
         ("user.email", "test@example.com"),
@@ -1699,5 +1698,284 @@ fn test_commit_all_flags_and_allow_dirty() -> eyre::Result<()> {
         .args(["patch", "--commit-all"])
         .assert()
         .success();
+    Ok(())
+}
+
+/// A config outside the repository supplies settings, and is neither rewritten nor staged.
+/// With no other file to stage, an unrelated change stays out of the commit too.
+#[test]
+fn test_config_outside_the_repository_is_left_alone() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let shared = indoc! {r#"
+        [tool.bumpversion]
+        current_version = "1.2.3"
+        commit = true
+        allow_dirty = true
+        commit_args = "--allow-empty"
+    "#};
+    fs::write(temp.path().join("shared.toml"), shared)?;
+    let dir = temp.path().join("project");
+    fs::create_dir(&dir)?;
+    fs::write(dir.join("notes.txt"), "notes\n")?;
+    git_init(&dir)?;
+    git_commit_all(&dir)?;
+    fs::write(dir.join("notes.txt"), "changed\n")?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(&dir)
+        .args(["--config-file", "../shared.toml", "patch"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("outside of the repository"));
+
+    assert_eq!(fs::read_to_string(temp.path().join("shared.toml"))?, shared);
+    assert_eq!(
+        git_stdout(&dir, &["log", "-1", "--format=%s"])?,
+        "Bump version: 1.2.3 → 1.2.4"
+    );
+    assert_eq!(release_commit_changes(&dir)?, Vec::<String>::new());
+    assert_eq!(git_stdout(&dir, &["status", "--short"])?, "M notes.txt");
+    Ok(())
+}
+
+/// `--dir` names a directory of the repository, and a config elsewhere in the repository still
+/// belongs to the release.
+#[test]
+fn test_config_above_dir_is_bumped() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    fs::create_dir_all(dir.join("packages/widget"))?;
+    fs::write(dir.join("packages/widget/VERSION"), "1.2.3\n")?;
+    fs::write(
+        dir.join("release.toml"),
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
+    )?;
+    git_init(dir)?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["--dir", "packages/widget"])
+        .args(["--config-file", "release.toml", "patch"])
+        .assert()
+        .success();
+
+    assert_eq!(
+        release_commit_changes(dir)?,
+        ["M\tpackages/widget/VERSION", "M\trelease.toml"]
+    );
+    assert!(git_stdout(dir, &["show", "HEAD:release.toml"])?.contains(r#""1.2.4""#));
+    Ok(())
+}
+
+/// A symlinked config is the file it points to: that file is rewritten and committed.
+/// Its format still follows from the name of the link, whatever the name of the target suggests.
+#[cfg(unix)]
+#[test]
+fn test_symlinked_config_commits_its_target() -> eyre::Result<()> {
+    for (link, target, config, bumped) in [
+        (
+            ".bumpversion.cfg",
+            "settings/release.conf",
+            indoc! {"
+                [bumpversion]
+                current_version = 1.2.3
+                commit = True
+            "},
+            "current_version = 1.2.4",
+        ),
+        (
+            ".bumpversion.toml",
+            "settings/release.cfg",
+            indoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2.3"
+                commit = true
+            "#},
+            r#"current_version = "1.2.4""#,
+        ),
+    ] {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        fs::create_dir(dir.join("settings"))?;
+        fs::write(dir.join(target), config)?;
+        std::os::unix::fs::symlink(target, dir.join(link))?;
+        git_init(dir)?;
+        git_commit_all(dir)?;
+
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .arg("patch")
+            .assert()
+            .success();
+
+        assert_eq!(release_commit_changes(dir)?, [format!("M\t{target}")]);
+        assert!(git_stdout(dir, &["show", &format!("HEAD:{target}")])?.contains(bumped));
+        assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    }
+    Ok(())
+}
+
+/// A linked worktree has a root of its own, and the config in it belongs to its release.
+#[test]
+fn test_config_in_a_linked_worktree_is_bumped() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let main = temp.path().join("main");
+    let linked = temp.path().join("linked");
+    fs::create_dir(&main)?;
+    fs::write(
+        main.join(".bumpversion.toml"),
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+        "#},
+    )?;
+    git_init(&main)?;
+    git_commit_all(&main)?;
+    git_stdout(&main, &["worktree", "add", "../linked"])?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(&linked)
+        .arg("patch")
+        .assert()
+        .success();
+
+    assert_eq!(release_commit_changes(&linked)?, ["M\t.bumpversion.toml"]);
+    assert!(git_stdout(&linked, &["show", "HEAD:.bumpversion.toml"])?.contains(r#""1.2.4""#));
+    Ok(())
+}
+
+/// A repository has a root before its first commit, so that commit can be the release.
+#[test]
+fn test_bump_is_the_first_commit() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+        "#},
+    )?;
+    let dir = temp.path();
+    for (key, value) in [
+        ("user.email", "test@example.com"),
+        ("user.name", "test"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git_stdout(dir, &["config", key, value])?;
+    }
+    git_stdout(dir, &["add", "--all"])?;
+
+    bump_patch_allow_dirty(dir);
+
+    assert_eq!(release_commit_changes(dir)?, ["A\t.bumpversion.toml"]);
+    assert!(git_stdout(dir, &["show", "HEAD:.bumpversion.toml"])?.contains(r#""1.2.4""#));
+    Ok(())
+}
+
+/// A release script can export `GIT_DIR` for a working tree that the command does not run in.
+/// Git then names the root by its path, which need not be valid UTF-8 on Linux.
+#[cfg(target_os = "linux")]
+#[test]
+fn test_config_in_a_working_tree_elsewhere_is_bumped() -> eyre::Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let temp = tempfile::tempdir()?;
+    let git_dir = temp.path().join("git");
+    let tree = temp.path().join(OsStr::from_bytes(b"tree-\xff"));
+    let elsewhere = temp.path().join("elsewhere");
+    fs::create_dir(&tree)?;
+    fs::create_dir(&elsewhere)?;
+    fs::write(
+        tree.join(".bumpversion.toml"),
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+        "#},
+    )?;
+    // The git directory has a UTF-8 path, so the environment of the bump stays valid UTF-8.
+    // Git finds the tree through `core.worktree`.
+    for args in [
+        [
+            OsStr::new("init"),
+            OsStr::new("--separate-git-dir"),
+            git_dir.as_os_str(),
+        ],
+        [
+            OsStr::new("config"),
+            OsStr::new("core.worktree"),
+            tree.as_os_str(),
+        ],
+    ] {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&tree)
+            .output()?;
+        assert!(
+            output.status.success(),
+            "failed to run git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    git_commit_all(&tree)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(&elsewhere)
+        .env("GIT_DIR", &git_dir)
+        .arg("--config-file")
+        .arg(tree.join(".bumpversion.toml"))
+        .arg("patch")
+        .assert()
+        .success();
+
+    assert_eq!(release_commit_changes(&tree)?, ["M\t.bumpversion.toml"]);
+    assert!(git_stdout(&tree, &["show", "HEAD:.bumpversion.toml"])?.contains(r#""1.2.4""#));
+    Ok(())
+}
+
+/// A config inside a submodule is below the root, but the commit cannot take a file of another
+/// repository.
+/// The bump stops before it writes anything.
+#[test]
+fn test_config_in_a_submodule_stops_the_bump_before_it_writes() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let submodule = dir.join("vendor/library");
+    fs::create_dir_all(&submodule)?;
+    let config = indoc! {r#"
+        [tool.bumpversion]
+        current_version = "1.2.3"
+        commit = true
+    "#};
+    fs::write(submodule.join(".bumpversion.toml"), config)?;
+    git_init(&submodule)?;
+    git_commit_all(&submodule)?;
+    // Adding a directory that is a repository records it as a submodule.
+    git_init(dir)?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["--config-file", "vendor/library/.bumpversion.toml", "patch"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "error: failed to find every release file in git",
+        ));
+
+    assert_eq!(
+        fs::read_to_string(submodule.join(".bumpversion.toml"))?,
+        config
+    );
+    assert_eq!(git_stdout(dir, &["log", "--format=%s"])?, "initial commit");
     Ok(())
 }

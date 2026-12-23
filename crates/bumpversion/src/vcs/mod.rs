@@ -65,7 +65,7 @@ pub trait VersionControlSystem {
     where
         Self: Sized;
 
-    /// Return the root path of the repository.
+    /// Return the directory that the version control commands run in.
     fn path(&self) -> &Path;
 
     /// Stage changes to files the repository already tracks.

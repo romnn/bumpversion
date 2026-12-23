@@ -113,41 +113,33 @@ fn parse_config(
 ) -> Result<Option<config::Config>, config::Error> {
     use diagnostics::ToDiagnostics;
     let strict = true;
-    match config_file {
-        config::ConfigFile::BumpversionToml(path) | config::ConfigFile::PyProject(path) => {
+    let path = config_file.path.clone();
+    match config_file.format {
+        config::ConfigFormat::Toml => {
             let res = config::Config::from_pyproject_toml(contents, file_id, strict, diagnostics);
             if let Err(ref err) = res {
                 diagnostics.extend(err.to_diagnostics(file_id));
             }
-            res.map_err(|source| config::Error::Toml {
-                source,
-                path: path.clone(),
-            })
+            res.map_err(|source| config::Error::Toml { source, path })
         }
-        config::ConfigFile::BumpversionCfg(path) => {
+        config::ConfigFormat::BumpversionCfg => {
             let options = config::ini::Options::default();
             let res = config::Config::from_ini(contents, options, file_id, strict, diagnostics);
             if let Err(ref err) = res {
                 diagnostics.extend(err.to_diagnostics(file_id));
             }
-            res.map_err(|source| config::Error::Ini {
-                source,
-                path: path.clone(),
-            })
+            res.map_err(|source| config::Error::Ini { source, path })
         }
-        config::ConfigFile::SetupCfg(path) => {
+        config::ConfigFormat::SetupCfg => {
             let options = config::ini::Options::default();
             let res =
                 config::Config::from_setup_cfg_ini(contents, options, file_id, strict, diagnostics);
             if let Err(ref err) = res {
                 diagnostics.extend(err.to_diagnostics(file_id));
             }
-            res.map_err(|source| config::Error::Ini {
-                source,
-                path: path.clone(),
-            })
+            res.map_err(|source| config::Error::Ini { source, path })
         }
-        config::ConfigFile::CargoToml(_) => Ok(None),
+        config::ConfigFormat::CargoToml => Ok(None),
     }
 }
 
@@ -156,9 +148,12 @@ fn parse_config(
 /// When `config_file` is given, only that file is considered and the usual
 /// candidate list in `dir` is skipped entirely.
 ///
+/// The returned path is canonical, so a symlinked config is the file it points to from here on.
+///
 /// # Errors
 ///
-/// Returns [`config::Error`] if a discovered configuration file cannot be read or parsed.
+/// Returns [`config::Error`] if a discovered configuration file cannot be resolved, read or
+/// parsed.
 pub async fn find_config<W>(
     dir: &Path,
     config_file: Option<&Path>,
@@ -170,25 +165,30 @@ where
     // W: codespan_reporting::term::termcolor::WriteColor + Send + Sync + 'static,
 {
     let config_files: Vec<config::ConfigFile> = match config_file {
-        Some(path) => vec![config::ConfigFile::from_path(path)],
+        Some(path) => vec![config::ConfigFile::from_path(path.to_path_buf())],
         None => config::config_file_locations(dir).collect(),
     };
 
     let config_files = futures::stream::iter(config_files)
         .then(|config_file| async move {
-            let path = config_file.path();
-            if !path.is_file() {
+            if !config_file.path.is_file() {
                 return Ok(None);
             }
-            let Ok(path) = path.canonicalize() else {
-                return Ok(None);
+            let path = config_file
+                .path
+                .canonicalize()
+                .map_err(|source| IoError::new(source, &config_file.path))
+                .map_err(config::Error::from)?;
+            let config_file = config::ConfigFile {
+                path,
+                ..config_file
             };
-            let config = tokio::fs::read_to_string(&path)
+            let config = tokio::fs::read_to_string(&config_file.path)
                 .await
-                .map_err(|source| IoError::new(source, &path))
+                .map_err(|source| IoError::new(source, &config_file.path))
                 .map_err(config::Error::from)?;
 
-            let file_id = printer.add_source_file(&path, config.clone());
+            let file_id = printer.add_source_file(&config_file.path, config.clone());
 
             let parsed_config_file = config_file.clone();
             let parse_config_task = tokio::task::spawn_blocking(move || {
@@ -313,7 +313,7 @@ pub struct BumpVersion<VCS, L> {
     pub file_map: FileMap,
     /// Component definitions for parsing and serializing versions.
     pub components: config::version::VersionComponentConfigs,
-    /// Path to the configuration file in use, if any.
+    /// The configuration file to rewrite and commit, if it belongs to the repository.
     pub config_file: Option<config::ConfigFile>,
 }
 
@@ -382,7 +382,7 @@ where
         configured_files
             .keys()
             .map(PathBuf::as_path)
-            .chain(self.config_file.iter().map(config::ConfigFile::path))
+            .chain(self.config_file.iter().map(|file| file.path.as_path()))
             .collect()
     }
 
@@ -488,7 +488,7 @@ where
                 .await?;
             self.logger.log(Verbosity::Low, "");
             self.logger
-                .log_modification(config_file.path(), modification);
+                .log_modification(&config_file.path, modification);
         }
 
         // The tag this bump is about to create, so hooks see the new name rather
@@ -731,7 +731,7 @@ where
     ///
     /// # Returns
     /// * `Ok(Some(modification))` when the file was updated and a diff is available.
-    /// * `Ok(None)` when no change was needed or the config file is outside the repository.
+    /// * `Ok(None)` when bumpversion does not write the format.
     ///
     /// # Errors
     /// Returns `BumpError::ReplaceVersion` if the version replacement fails due to
@@ -745,43 +745,18 @@ where
         K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
         V: AsRef<str> + std::fmt::Debug,
     {
-        let config_path = config_file.path();
-
-        // check if config file is inside repo
-        let working_dir = self.repo.path();
-        debug_assert!(working_dir.is_absolute());
-        debug_assert!(config_path.is_absolute());
-
-        if config_path.starts_with(working_dir) {
-            let modification = match config_file {
-                config::ConfigFile::SetupCfg(_) | config::ConfigFile::BumpversionCfg(_) => {
-                    config::ini::replace_version(
-                        config_path,
-                        &self.config,
-                        ctx,
-                        self.config.global.dry_run,
-                    )
-                    .await
-                }
-                config::ConfigFile::PyProject(_) | config::ConfigFile::BumpversionToml(_) => {
-                    config::toml::replace_version(
-                        config_path,
-                        &self.config,
-                        ctx,
-                        self.config.global.dry_run,
-                    )
-                    .await
-                }
-                config::ConfigFile::CargoToml(_) => Ok(None),
-            }?;
-
-            Ok(modification)
-        } else {
-            tracing::warn!(
-                "config file {config_file:?} is outside of the repo {working_dir:?} and will not be modified"
-            );
-            Ok(None)
-        }
+        let path = &config_file.path;
+        let dry_run = self.config.global.dry_run;
+        let modification = match config_file.format {
+            config::ConfigFormat::SetupCfg | config::ConfigFormat::BumpversionCfg => {
+                config::ini::replace_version(path, &self.config, ctx, dry_run).await
+            }
+            config::ConfigFormat::Toml => {
+                config::toml::replace_version(path, &self.config, ctx, dry_run).await
+            }
+            config::ConfigFormat::CargoToml => Ok(None),
+        }?;
+        Ok(modification)
     }
 
     /// Stage the release files.
@@ -793,7 +768,10 @@ where
         tracked: &IndexSet<&Path>,
         explicit: &IndexSet<&Path>,
     ) -> Result<(), BumpError<VCS>> {
-        self.repo.add(tracked).await.map_err(BumpError::Add)?;
+        // Without any path, `git add --update` stages every change in the repository.
+        if !tracked.is_empty() {
+            self.repo.add(tracked).await.map_err(BumpError::Add)?;
+        }
         if !explicit.is_empty() {
             self.repo.add_all(explicit).await.map_err(BumpError::Add)?;
         }
