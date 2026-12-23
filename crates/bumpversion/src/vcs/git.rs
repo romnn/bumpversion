@@ -356,8 +356,10 @@ impl VersionControlSystem for GitRepository {
         let mut cmd = Command::new("git");
         cmd.args(["--literal-pathspecs", "ls-files", "--error-unmatch", "--"])
             .args(files)
+            // The list of tracked files would bury the untracked ones in the error report.
+            .stdout(async_process::Stdio::null())
             .current_dir(&self.path);
-        let _tracked_files = run_command(&mut cmd).await?;
+        run_command(&mut cmd).await?;
         Ok(())
     }
 

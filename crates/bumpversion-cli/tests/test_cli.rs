@@ -941,10 +941,13 @@ fn test_dirty_working_directory_is_reported_cleanly() -> eyre::Result<()> {
     Ok(())
 }
 
-/// Untracked release files stop a bump that commits before it writes anything.
+/// An untracked config stops a bump that commits before it writes anything.
 #[test]
-fn test_untracked_release_files_stop_the_bump_before_it_writes() -> eyre::Result<()> {
+fn test_untracked_config_stops_the_bump_before_it_writes() -> eyre::Result<()> {
     let temp = armed_repo()?;
+    git_commit_all(temp.path())?;
+    git_stdout(temp.path(), &["rm", "--cached", ".bumpversion.toml"])?;
+    git_stdout(temp.path(), &["commit", "-m", "untrack the config"])?;
     let bump = || {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
         cmd.current_dir(temp.path()).args(["bump", "patch"]);
@@ -958,7 +961,8 @@ fn test_untracked_release_files_stop_the_bump_before_it_writes() -> eyre::Result
             "error: failed to find every release file in git",
         ))
         .stderr(predicate::str::contains(".bumpversion.toml' did not match"))
-        .stderr(predicate::str::contains("VERSION' did not match"))
+        // The files git does track are not listed.
+        .stderr(predicate::str::contains("VERSION\n").not())
         .stderr(predicate::str::ends_with(indoc! {"
 
             No version was written yet. Commit the files git does not know, then bump again.
