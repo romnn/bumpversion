@@ -80,7 +80,7 @@ pub trait LogExt {
         modification: Option<crate::files::Modification>,
     );
 
-    /// Log configured hooks with their names (e.g., 'setup', 'pre-commit').
+    /// Log the hooks of a stage (e.g., 'setup', 'pre-commit'), or nothing if it has none.
     fn log_hooks(&self, hook_name: &str, hooks: &[String]);
 }
 
@@ -136,16 +136,13 @@ where
     }
 
     fn log_hooks(&self, name: &str, hooks: &[String]) {
+        if hooks.is_empty() {
+            return;
+        }
         self.log(
             Verbosity::Low,
             &format!("{}", format!("[{name}]").magenta()),
         );
-        if hooks.is_empty() {
-            self.log(
-                Verbosity::Low,
-                &format!("\t{}", format!("no {name} hooks defined").dimmed()),
-            );
-        }
         for hook in hooks {
             self.log(
                 Verbosity::Low,

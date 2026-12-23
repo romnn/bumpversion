@@ -6,3 +6,4 @@
 - **`--color` controls the colors of the whole report.** The diffs used to follow the terminal and `CLICOLOR_FORCE` instead.
 - **`--config-file` accepts a relative path.** The config's own `current_version` used to stay behind while the files were bumped.
 - **Globs in the config are relative to the directory `--dir` names.** They used to be matched in the directory the command runs in, where they usually found nothing. A glob without a match now prints a warning.
+- **The verbose report leaves out hook stages without hooks.**
