@@ -54,9 +54,10 @@ The keys take different paths:
 | Key | Type | Default |
 | --- | --- | --- |
 | `commit` | bool | `false` |
+| `commit_all` | bool | `false` |
 | `tag` | bool | `false` |
 | `sign_tags` (alias `sign_tag`) | bool | `false` |
-| `allow_dirty` | bool | `false` |
+| `allow_dirty` | bool | The value of `commit_all` |
 | `dry_run` | bool | `false` |
 | `message` (alias `commit_message`) | template | `Bump version: {current_version} → {new_version}` |
 | `tag_name` | template | `v{new_version}`. Accepts `{new_version}` only. |

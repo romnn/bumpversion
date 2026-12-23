@@ -413,6 +413,7 @@ pub(crate) fn parse_global_config(
     let ignore_missing_version = remove_optional_bool(&mut value, "ignore_missing_version")?;
     let dry_run = remove_optional_bool(&mut value, "dry_run")?;
     let commit = remove_optional_bool(&mut value, "commit")?;
+    let commit_all = remove_optional_bool(&mut value, "commit_all")?;
     let tag = remove_optional_bool(&mut value, "tag")?;
     let sign_tags = value
         .remove_option("sign_tag")
@@ -464,6 +465,7 @@ pub(crate) fn parse_global_config(
             ignore_missing_version,
             dry_run,
             commit,
+            commit_all,
             tag,
             sign_tags,
             tag_name,

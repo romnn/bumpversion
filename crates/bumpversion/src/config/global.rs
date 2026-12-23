@@ -29,6 +29,10 @@ pub struct GlobalConfig {
     pub dry_run: Option<bool>,
     /// Commit to version control
     pub commit: Option<bool>,
+    /// Commit every modified tracked file with the version change.
+    ///
+    /// Allows a dirty working directory unless `allow_dirty` is set.
+    pub commit_all: Option<bool>,
     /// Create a tag in version control
     pub tag: Option<bool>,
     /// Sign tags if created
@@ -87,6 +91,8 @@ pub struct GlobalConfigFinalized {
     pub dry_run: bool,
     /// Commit to version control
     pub commit: bool,
+    /// Commit every modified tracked file with the version change
+    pub commit_all: bool,
     /// Create a tag in version control
     pub tag: bool,
     /// Sign tags if created
@@ -135,6 +141,7 @@ impl GlobalConfig {
             ignore_missing_version: None,
             dry_run: None,
             commit: None,
+            commit_all: None,
             tag: None,
             sign_tags: None,
             tag_name: None,
@@ -186,6 +193,7 @@ impl Default for GlobalConfigFinalized {
             ignore_missing_files: file_config.ignore_missing_file,
             dry_run: false,
             commit: false,
+            commit_all: false,
             tag: false,
             sign_tags: false,
             tag_name,
@@ -217,6 +225,7 @@ impl Default for GlobalConfig {
             ignore_missing_version: Some(default.ignore_missing_version),
             dry_run: Some(default.dry_run),
             commit: Some(default.commit),
+            commit_all: Some(default.commit_all),
             tag: Some(default.tag),
             sign_tags: Some(default.sign_tags),
             tag_name: Some(default.tag_name),
@@ -240,8 +249,10 @@ impl GlobalConfig {
     #[must_use]
     pub fn finalize(self) -> GlobalConfigFinalized {
         let default = GlobalConfigFinalized::default();
+        let commit_all = self.commit_all.unwrap_or(default.commit_all);
         GlobalConfigFinalized {
-            allow_dirty: self.allow_dirty.unwrap_or(default.allow_dirty),
+            // Only a dirty tree has other files for `commit_all` to commit.
+            allow_dirty: self.allow_dirty.unwrap_or(commit_all),
             current_version: self.current_version.or(default.current_version),
             parse_version_pattern: self
                 .parse_version_pattern
@@ -262,6 +273,7 @@ impl GlobalConfig {
                 .unwrap_or(default.ignore_missing_version),
             dry_run: self.dry_run.unwrap_or(default.dry_run),
             commit: self.commit.unwrap_or(default.commit),
+            commit_all,
             tag: self.tag.unwrap_or(default.tag),
             sign_tags: self.sign_tags.unwrap_or(default.sign_tags),
             tag_name: self.tag_name.unwrap_or(default.tag_name),
@@ -297,6 +309,7 @@ impl<'a> super::MergeWith<&'a GlobalConfig> for GlobalConfig {
             .merge_with(other.ignore_missing_version.as_ref());
         self.dry_run.merge_with(other.dry_run.as_ref());
         self.commit.merge_with(other.commit.as_ref());
+        self.commit_all.merge_with(other.commit_all.as_ref());
         self.tag.merge_with(other.tag.as_ref());
         self.sign_tags.merge_with(other.sign_tags.as_ref());
         self.tag_name.merge_with(other.tag_name.as_ref());

@@ -1556,3 +1556,69 @@ fn test_additional_files_glob_commits_new_and_modified_files() -> eyre::Result<(
     assert_eq!(git_stdout(dir, &["status", "--short"])?, "?? docs/skip.txt");
     Ok(())
 }
+
+/// `--commit-all` commits every modified tracked file, those a pre-commit hook changed included, and
+/// leaves untracked files out.
+#[test]
+fn test_commit_all_commits_every_modified_tracked_file() -> eyre::Result<()> {
+    let temp = additional_files_repo("[]")?;
+    let dir = temp.path();
+    let config = fs::read_to_string(dir.join(".bumpversion.toml"))?;
+    fs::write(
+        dir.join(".bumpversion.toml"),
+        config.replace(
+            "commit = true",
+            indoc! {r#"
+                commit = true
+                allow_dirty = false
+                pre_commit_hooks = ["echo hook > docs/b.md"]"#},
+        ),
+    )?;
+    fs::write(dir.join("notes.txt"), "changed\n")?;
+    fs::write(dir.join("untracked.txt"), "untracked\n")?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["patch", "-a"])
+        .assert()
+        .success();
+
+    assert_eq!(
+        release_commit_changes(dir)?,
+        [
+            "M\t.bumpversion.toml",
+            "M\tVERSION",
+            "M\tdocs/b.md",
+            "M\tnotes.txt",
+        ]
+    );
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "?? untracked.txt");
+    Ok(())
+}
+
+/// `commit_all` in the config allows a dirty tree too, unless `--no-allow-dirty` forbids it.
+#[test]
+fn test_commit_all_in_the_config_respects_no_allow_dirty() -> eyre::Result<()> {
+    let temp = additional_files_repo("[]")?;
+    let dir = temp.path();
+    let config = fs::read_to_string(dir.join(".bumpversion.toml"))?;
+    fs::write(
+        dir.join(".bumpversion.toml"),
+        config.replace("additional_files = []", "commit_all = true"),
+    )?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["patch", "--no-allow-dirty"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("working directory is not clean"));
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    Ok(())
+}

@@ -84,6 +84,8 @@ and the configured `current_version` as the new one. Then it:
   [`additional_files`]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}});
 - creates the tag, and runs the post-commit hooks.
 
+After a bump with `--commit-all`, pass `--commit-all` to `finalize` instead of `--allow-dirty`.
+
 It does not rewrite the files again, and it does not run the setup hooks. It honors the configured
 `commit` and `tag` settings.
 
