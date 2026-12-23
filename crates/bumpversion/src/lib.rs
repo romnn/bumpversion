@@ -488,19 +488,12 @@ where
             .await?;
 
         if !self.config.global.dry_run {
-            for (path, modification) in &modifications {
-                if let Some(modification) = modification
-                    && modification.before != modification.after
-                {
-                    files::write(path, &modification.after)
-                        .await
-                        .map_err(files::ReplaceVersionError::from)?;
-                }
-            }
+            let written = modifications.write().await;
+            written.map_err(files::ReplaceVersionError::from)?;
         }
         for (path, modification) in modifications {
             self.logger.log(Verbosity::Low, "");
-            self.logger.log_modification(path, modification);
+            self.logger.log_modification(&path, modification);
         }
 
         self.run_pre_commit_hooks(
@@ -727,71 +720,59 @@ where
 
     /// Work out the changes to the configured files and the config file, without writing them.
     ///
-    /// Every file is listed once: the configured files by path, then the config file unless it is
-    /// one of them.
-    /// A file that may be missing and is has no modification.
-    async fn modifications<'a>(
-        &'a self,
-        configured_files: &'a FileMap,
+    /// The paths are resolved here, after the setup hooks, which may change where they lead.
+    /// The changes to a file are made in the order of `configured_files`, and the config file's
+    /// `current_version` is replaced last.
+    ///
+    /// The files are sorted by path and followed by the config file, unless it is one of them.
+    async fn modifications(
+        &self,
+        configured_files: &FileMap,
         current_version: &version::Version,
         new_version: &version::Version,
         ctx: &HashMap<String, String>,
-    ) -> Result<Vec<(&'a Path, Option<files::Modification>)>, files::ReplaceVersionError> {
-        let mut modifications = Vec::with_capacity(configured_files.len() + 1);
+    ) -> Result<files::Modifications, files::ReplaceVersionError> {
+        let missing = |path: &Path| files::ReplaceVersionError::Missing {
+            path: path.to_path_buf(),
+        };
+
+        let mut modifications = files::Modifications::default();
         for (path, changes) in configured_files {
-            debug_assert!(path.is_absolute());
-            let modification =
-                files::replace_version_in_file(path, changes, current_version, new_version, ctx)
-                    .await?;
-            modifications.push((path.as_path(), modification));
+            match modifications.open(path).await? {
+                Some(modification) => {
+                    files::replace_version(
+                        modification,
+                        changes,
+                        current_version,
+                        new_version,
+                        ctx,
+                    )?;
+                }
+                None if changes.iter().all(|change| change.ignore_missing_file) => {
+                    tracing::info!(?path, "file not found");
+                }
+                None => return Err(missing(path)),
+            }
         }
-        modifications.sort_by_key(|(path, _)| *path);
+        modifications.sort_by_path();
 
         if let Some(config_file) = &self.config_file {
             let path = config_file.path.as_path();
-            let listed = modifications
-                .iter_mut()
-                .find(|(listed, _)| *listed == path)
-                .and_then(|(_, modification)| modification.as_mut());
-            if let Some(listed) = listed {
-                // `[[files]]` names the config file too, so its `current_version` is replaced on
-                // top of that change.
-                let before = listed.after.clone();
-                if let Some(modification) =
-                    self.config_file_modification(config_file, before, ctx)?
-                {
-                    listed.after = modification.after;
-                    listed.replacements.extend(modification.replacements);
+            let modification = modifications.open(path).await?;
+            let modification = modification.ok_or_else(|| missing(path))?;
+            match config_file.format {
+                config::ConfigFormat::SetupCfg | config::ConfigFormat::BumpversionCfg => {
+                    config::ini::replace_version(modification, &self.config, ctx)?;
                 }
-            } else {
-                let before = files::read(path).await?;
-                let modification = self.config_file_modification(config_file, before, ctx)?;
-                modifications.push((path, modification));
+                config::ConfigFormat::Toml => {
+                    config::toml::replace_version(modification, &self.config, ctx)?;
+                }
+                // bumpversion does not write this format yet.
+                config::ConfigFormat::CargoToml => {}
             }
         }
 
         Ok(modifications)
-    }
-
-    /// Work out the new content of the bumpversion configuration file, without writing it.
-    ///
-    /// `before` is the content that the `current_version` is replaced in.
-    /// Returns `None` for a format that is not supported yet.
-    fn config_file_modification(
-        &self,
-        config_file: &config::ConfigFile,
-        before: String,
-        ctx: &HashMap<String, String>,
-    ) -> Result<Option<files::Modification>, files::ReplaceVersionError> {
-        match config_file.format {
-            config::ConfigFormat::SetupCfg | config::ConfigFormat::BumpversionCfg => {
-                config::ini::replace_version(before, &self.config, ctx).map(Some)
-            }
-            config::ConfigFormat::Toml => {
-                config::toml::replace_version(before, &self.config, ctx).map(Some)
-            }
-            config::ConfigFormat::CargoToml => Ok(None),
-        }
     }
 
     /// Stage the release files.

@@ -731,7 +731,7 @@ fn replace_current_version(
     replaced.then_some(after)
 }
 
-/// Update the `current_version` key in an INI configuration file.
+/// Update the `current_version` key in the pending content of an INI configuration file.
 ///
 /// Crate-internal, matching [`super::toml::replace_version`]: both are driven by
 /// the bump itself rather than called directly.
@@ -741,10 +741,10 @@ fn replace_current_version(
 /// Returns [`files::ReplaceVersionError`] if the search or replace
 /// template cannot be rendered.
 pub(crate) fn replace_version<K, V>(
-    before: String,
+    modification: &mut files::Modification,
     config: &config::FinalizedConfig,
     ctx: &HashMap<K, V>,
-) -> Result<files::Modification, files::ReplaceVersionError>
+) -> Result<(), files::ReplaceVersionError>
 where
     K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
     V: AsRef<str> + std::fmt::Debug,
@@ -754,26 +754,20 @@ where
     let replace_pattern = &config.global.replace;
     let replacement = PythonFormatString::parse(replace_pattern)?.format(ctx, true)?;
 
-    let Some(after) = replace_current_version(&before, &search_regex, &replacement) else {
+    let Some(after) = replace_current_version(&modification.after, &search_regex, &replacement)
+    else {
         tracing::info!("could not find current_version in the config file");
-        return Ok(files::Modification {
-            after: before.clone(),
-            before,
-            replacements: vec![],
-        });
+        return Ok(());
     };
 
-    let modification = files::Modification {
-        before,
-        after,
-        replacements: vec![files::Replacement {
-            search_pattern: search_pattern.to_string(),
-            search: search_regex.as_str().to_string(),
-            replace_pattern: replace_pattern.clone(),
-            replace: replacement,
-        }],
-    };
-    Ok(modification)
+    modification.after = after;
+    modification.replacements.push(files::Replacement {
+        search_pattern: search_pattern.to_string(),
+        search: search_regex.as_str().to_string(),
+        replace_pattern: replace_pattern.clone(),
+        replace: replacement,
+    });
+    Ok(())
 }
 
 #[cfg(test)]

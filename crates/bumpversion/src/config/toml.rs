@@ -83,18 +83,18 @@ pub(crate) fn replace_version_of_document(
 //     Toml(#[from] toml_edit::TomlError),
 // }
 
-/// Update the `current_version` key in the configuration file
+/// Update the `current_version` key in the pending content of the configuration file.
 pub(crate) fn replace_version<K, V>(
-    before: String,
+    modification: &mut files::Modification,
     config: &super::FinalizedConfig,
     ctx: &HashMap<K, V>,
-) -> Result<files::Modification, files::ReplaceVersionError>
+) -> Result<(), files::ReplaceVersionError>
 where
     K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
     V: AsRef<str> + std::fmt::Debug,
 {
     // parse the document
-    let mut document = before.parse::<toml_edit::DocumentMut>()?;
+    let mut document = modification.after.parse::<toml_edit::DocumentMut>()?;
 
     let search_pattern = &config.global.search;
     let search_regex = search_pattern.format(ctx, true)?;
@@ -111,19 +111,14 @@ where
         &replacement,
     );
 
-    let after = document.to_string();
-
-    let modification = files::Modification {
-        before,
-        after,
-        replacements: vec![files::Replacement {
-            search_pattern: search_pattern.to_string(),
-            search: search_regex.as_str().to_string(),
-            replace_pattern: replace_pattern.clone(),
-            replace: replacement.clone(),
-        }],
-    };
-    Ok(modification)
+    modification.after = document.to_string();
+    modification.replacements.push(files::Replacement {
+        search_pattern: search_pattern.to_string(),
+        search: search_regex.as_str().to_string(),
+        replace_pattern: replace_pattern.clone(),
+        replace: replacement,
+    });
+    Ok(())
 }
 
 #[cfg(test)]
