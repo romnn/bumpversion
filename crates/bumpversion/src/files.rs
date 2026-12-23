@@ -528,7 +528,7 @@ fn resolve_glob_files(
 /// Mapping from file paths to the list of version `FileChange`s to apply.
 ///
 /// A path is the one that its `[[files]]` entry produces.
-/// `included_paths` and `excluded_paths` select it, and it is the path that is staged.
+/// `included_paths` and `excluded_paths` select it, and it is staged under that path.
 /// Several paths can lead to one file, which [`Modifications`] finds out when it reads them.
 pub type FileMap = IndexMap<PathBuf, Vec<FileChange>>;
 

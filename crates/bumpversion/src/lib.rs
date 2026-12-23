@@ -83,7 +83,7 @@ use crate::{
 use colored::{Color, Colorize};
 use files::IoError;
 use futures::stream::StreamExt;
-use indexmap::{IndexMap, IndexSet};
+use indexmap::IndexSet;
 use logging::{LogExt, Verbosity};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -367,29 +367,42 @@ where
 
     /// The files that hold the version: the configured files and the config file.
     ///
+    /// Git stages a symlink as the link it is, so the file that it leads to is listed as well.
+    ///
     /// They are insertion-ordered, because the verbose report lists them in this order and must
     /// not differ between identical runs.
-    fn version_files<'a>(&'a self, configured_files: &'a FileMap) -> IndexSet<&'a Path> {
-        configured_files
-            .keys()
-            .map(PathBuf::as_path)
-            .chain(self.config_file.iter().map(|file| file.path.as_path()))
-            .collect()
+    fn version_files(&self, configured_files: &FileMap) -> Result<IndexSet<PathBuf>, IoError> {
+        let config_file = self.config_file.iter().map(|file| &file.path);
+        let mut version_files = IndexSet::new();
+        for path in configured_files.keys().chain(config_file) {
+            version_files.insert(path.clone());
+            if path.is_symlink() {
+                match path.canonicalize() {
+                    Ok(target) => {
+                        version_files.insert(target);
+                    }
+                    // `ignore_missing_files` decides about a link that leads to no file.
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(source) => return Err(IoError::new(source, path)),
+                }
+            }
+        }
+        Ok(version_files)
     }
 
     /// Fail if git does not know a version file, because staging it would stop the bump halfway.
     ///
     /// A version file has to be tracked.
     /// If a plain `additional_files` entry names it, it can also be new, unless git ignores it.
-    async fn check_version_files(&self, configured_files: &FileMap) -> Result<(), VCS::Error> {
-        let additional_files = self.config.global.additional_files.as_deref();
-        let (named, others): (Vec<&Path>, Vec<&Path>) = self
-            .version_files(configured_files)
-            .into_iter()
-            .partition(|file| {
-                let mut entries = additional_files.unwrap_or_default().iter();
+    async fn check_version_files(
+        &self,
+        version_files: &IndexSet<PathBuf>,
+    ) -> Result<(), VCS::Error> {
+        let (named, others): (Vec<&PathBuf>, Vec<&PathBuf>) =
+            version_files.iter().partition(|file| {
+                let mut entries = self.additional_entries().iter();
                 entries.any(|entry| {
-                    !files::is_glob_pattern(entry) && self.repo.path().join(entry) == *file
+                    !files::is_glob_pattern(entry) && self.repo.path().join(entry) == **file
                 })
             });
         if !named.is_empty() {
@@ -486,8 +499,12 @@ where
         // in the repository.
         let release = self.release(&ctx_with_new_version).await?;
 
+        // Listed before the hooks and the rewrite, which can delete a file or a link.
+        let version_files = self
+            .version_files(&configured_files)
+            .map_err(files::ReplaceVersionError::from)?;
         if self.config.global.commit && !self.config.global.dry_run {
-            self.check_version_files(&configured_files)
+            self.check_version_files(&version_files)
                 .await
                 .map_err(BumpError::CheckTracked)?;
         }
@@ -523,7 +540,7 @@ where
 
         // TODO: warn for files that dirty but not in either configured or additional files
         self.commit_changes(
-            &configured_files,
+            &version_files,
             &additional_files,
             current_version_serialized.to_string(),
             new_version_serialized.clone(),
@@ -699,6 +716,9 @@ where
         )
         .collect();
         let release = self.release(&context).await?;
+        let version_files = self
+            .version_files(&self.configured_files())
+            .map_err(files::ReplaceVersionError::from)?;
 
         self.run_pre_commit_hooks(
             Some(&current_version),
@@ -709,10 +729,9 @@ where
         .await
         .map_err(BumpError::PreCommitHook)?;
 
-        let configured_files = self.configured_files();
         let additional_files = self.additional_files()?;
         self.commit_changes(
-            &configured_files,
+            &version_files,
             &additional_files,
             current_version_serialized.clone(),
             new_version_serialized.clone(),
@@ -811,15 +830,15 @@ where
     /// Stage and commit versioned files, and optionally create a VCS tag.
     ///
     /// This will:
-    /// 1. Collect files modified according to `configured_files` and any `additional_files`.
-    /// 2. Stage these files along with the configuration file if present.
+    /// 1. Collect the `version_files` and any `additional_files`.
+    /// 2. Stage these files.
     /// 3. Commit with the configured commit message and arguments, along with every other modified
     ///    tracked file if `commit_all` is set.
     /// 4. If tagging is enabled in config, create a new tag with the configured name and message.
     ///
     /// # Arguments
-    /// * `configured_files` - Map of file paths to their version change instructions.
-    /// * `additional_files` - Extra paths to include in the commit. Unlike the configured files,
+    /// * `version_files` - The files that hold the version.
+    /// * `additional_files` - Extra paths to include in the commit. Unlike the version files,
     ///   these are staged with untracked files included, so a file a hook creates or renames
     ///   below a listed path is committed too.
     /// * `current_version_serialized` - Previous version string before bump.
@@ -831,7 +850,7 @@ where
     /// that failed, so a caller can tell whether the changes are still uncommitted.
     async fn commit_changes(
         &self,
-        configured_files: &IndexMap<PathBuf, Vec<config::change::FileChange>>,
+        version_files: &IndexSet<PathBuf>,
         additional_files: &[impl AsRef<Path>],
         current_version_serialized: String,
         next_version_serialized: String,
@@ -843,7 +862,8 @@ where
             .iter()
             .map(std::convert::AsRef::as_ref)
             .collect();
-        let mut files_to_commit = self.version_files(configured_files);
+        let mut files_to_commit: IndexSet<&Path> =
+            version_files.iter().map(PathBuf::as_path).collect();
         files_to_commit.retain(|path| !explicit_paths.contains(path));
 
         if let Some(commit) = &release.commit {

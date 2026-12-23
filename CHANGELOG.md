@@ -17,3 +17,4 @@
 - **More mistakes in the config stop the bump before it rewrites a file.** These are a template that cannot be rendered, an invalid pattern in `additional_files` and a `tag_name` with a leading dash or with characters that git refs do not allow, such as a space.
 - **A hook with an apostrophe in a comment runs.** It used to be refused as an unclosed quote.
 - **A `commit_args` with an unclosed quote is an error.** It used to be ignored.
+- **When an absolute `filename` is a symlink, the file it leads to is part of the release commit.** Only the link was staged, so the commit left the change out.
