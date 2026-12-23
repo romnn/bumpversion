@@ -84,8 +84,9 @@ and the configured `current_version` as the new one. Then it:
   [`additional_files`]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}});
 - creates the tag, and runs the post-commit hooks.
 
-Pass `finalize` the options you gave the bump. Without `--commit-all`, for example, it leaves out the
-other edits that a bump with `--commit-all` would have committed.
+Pass `finalize` the commit and tag options you gave the bump. Without `--commit-all`, for example, it
+leaves out the other edits that a bump with `--commit-all` would have committed. Leave out
+`--current-version` and `--new-version`, because `finalize` reads the new version from the config.
 
 It does not rewrite the files again, and it does not run the setup hooks. It honors the configured
 `commit` and `tag` settings.

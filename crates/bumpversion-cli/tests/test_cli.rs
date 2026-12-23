@@ -770,7 +770,7 @@ fn test_pre_commit_failure_has_recovery_guidance() -> eyre::Result<()> {
         .stderr(predicate::str::contains("WARN bumpversion::hooks").not())
         .stderr(predicate::str::contains("Backtrace omitted").not())
         .stderr(predicate::str::ends_with(indoc! {"
-            Either revert them and start over, or fix the issue and run this with the options you passed to the bump:
+            Either revert them and start over, or fix the issue and run this with the commit and tag options of the bump:
 
               bumpversion finalize --allow-dirty
         "}));
@@ -825,7 +825,7 @@ fn test_stage_failure_has_recovery_guidance() -> eyre::Result<()> {
         .stderr(predicate::str::contains("did not match any files"))
         .stderr(predicate::str::contains("Backtrace omitted").not())
         .stderr(predicate::str::ends_with(indoc! {"
-            Either revert them and start over, or fix the issue and run this with the options you passed to the bump:
+            Either revert them and start over, or fix the issue and run this with the commit and tag options of the bump:
 
               bumpversion finalize --allow-dirty
         "}));
