@@ -212,6 +212,30 @@ impl GitRepository {
         Ok(resolve(file)?.starts_with(root))
     }
 
+    /// Fail unless `git ls-files` with the options `select` lists every one of `files`.
+    ///
+    /// `git add --dry-run` is no substitute: before Git 2.45, `--update` skips an untracked file
+    /// without an error.
+    async fn check_listed<P>(
+        &self,
+        select: &[&str],
+        files: impl IntoIterator<Item = P>,
+    ) -> Result<(), Error>
+    where
+        P: AsRef<std::ffi::OsStr>,
+    {
+        let mut cmd = Command::new("git");
+        cmd.args(["--literal-pathspecs", "ls-files", "--error-unmatch"])
+            .args(select)
+            .arg("--")
+            .args(files)
+            // The list of files git found would bury the others in the error report.
+            .stdout(async_process::Stdio::null())
+            .current_dir(&self.path);
+        run_command(&mut cmd).await?;
+        Ok(())
+    }
+
     /// Returns a dictionary containing revision information.
     async fn revision_info(&self) -> Result<Option<RevisionInfo>, Error> {
         let mut cmd = Command::new("git");
@@ -401,16 +425,15 @@ impl VersionControlSystem for GitRepository {
     where
         P: AsRef<std::ffi::OsStr>,
     {
-        // `git add --dry-run` is no check: before Git 2.45, `--update` skips an untracked file
-        // without an error.
-        let mut cmd = Command::new("git");
-        cmd.args(["--literal-pathspecs", "ls-files", "--error-unmatch", "--"])
-            .args(files)
-            // The list of tracked files would bury the untracked ones in the error report.
-            .stdout(async_process::Stdio::null())
-            .current_dir(&self.path);
-        run_command(&mut cmd).await?;
-        Ok(())
+        self.check_listed(&["--cached"], files).await
+    }
+
+    async fn check_not_ignored<P>(&self, files: impl IntoIterator<Item = P>) -> Result<(), Error>
+    where
+        P: AsRef<std::ffi::OsStr>,
+    {
+        self.check_listed(&["--cached", "--others", "--exclude-standard"], files)
+            .await
     }
 
     async fn add_all<P>(&self, paths: impl IntoIterator<Item = P>) -> Result<(), Error>
@@ -419,7 +442,9 @@ impl VersionControlSystem for GitRepository {
     {
         // `--` keeps a path that starts with a dash from being read as an option.
         let mut cmd = Command::new("git");
-        cmd.args(["add", "--"]).args(paths).current_dir(&self.path);
+        cmd.args(["--literal-pathspecs", "add", "--"])
+            .args(paths)
+            .current_dir(&self.path);
         let _add_output = run_command(&mut cmd).await?;
         Ok(())
     }

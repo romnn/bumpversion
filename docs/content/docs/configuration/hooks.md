@@ -14,8 +14,9 @@ Hooks run shell commands at three points in a bump. Each is a list of command st
 | `pre_commit_hooks` | After the files are rewritten, before the release commit. |
 | `post_commit_hooks` | After the commit and the tag. |
 
-Each command runs with `sh -c` from the repository root. A non-zero exit aborts the bump. Under
-`--dry-run` no hook runs, and the report lists the commands it would run.
+Each command runs with `sh -c` in the directory `bumpversion` runs in, or in the one `--dir` names. A
+non-zero exit aborts the bump. Under `--dry-run` no hook runs, and the report lists the commands it
+would run.
 
 This config refuses to release from any branch but `main`, rewrites a changelog during the bump, and
 reports the release afterwards:

@@ -78,7 +78,7 @@ These go in a `[[tool.bumpversion.files]]` entry. Exactly one of `filename` and 
 
 | Key | Type | Notes |
 | --- | --- | --- |
-| `filename` | string | A path, relative to the repository root. |
+| `filename` | string | A path, relative to the directory `bumpversion` runs in or `--dir` names. |
 | `glob` | string | A glob pattern. Wildcards match regardless of case. |
 | `glob_exclude` | string or list | Paths to drop from a glob's matches. TOML only. |
 | `parse` | regex | Overrides the global value for this file. |

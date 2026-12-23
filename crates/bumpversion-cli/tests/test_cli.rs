@@ -817,7 +817,7 @@ fn test_stage_failure_has_recovery_guidance() -> eyre::Result<()> {
         .stderr(predicate::str::contains(indoc! {"
             error: failed to stage the release files with exit code 128
               cd "}))
-        .stderr(predicate::str::contains("git add -- "))
+        .stderr(predicate::str::contains(" add -- "))
         .stderr(predicate::str::contains(indoc! {"
             stderr:
               fatal: pathspec"}))
@@ -1977,5 +1977,38 @@ fn test_config_in_a_submodule_stops_the_bump_before_it_writes() -> eyre::Result<
         config
     );
     assert_eq!(git_stdout(dir, &["log", "--format=%s"])?, "initial commit");
+    Ok(())
+}
+
+/// `additional_files` opts in to untracked files, so a new file it names can also hold the version.
+#[test]
+fn test_additional_files_commits_a_new_version_file() -> eyre::Result<()> {
+    let temp = additional_files_repo(r#"["VERSION"]"#)?;
+    let dir = temp.path();
+    git_stdout(dir, &["rm", "--cached", "VERSION"])?;
+    git_stdout(dir, &["commit", "-m", "untrack the version file"])?;
+
+    // Git refuses to add an ignored file, so the bump stops before it writes.
+    fs::write(dir.join(".git/info/exclude"), "VERSION\n")?;
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("VERSION' did not match"));
+    assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.3\n");
+    fs::write(dir.join(".git/info/exclude"), "")?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+
+    assert_eq!(
+        release_commit_changes(dir)?,
+        ["M\t.bumpversion.toml", "A\tVERSION"]
+    );
+    assert_eq!(git_stdout(dir, &["show", "HEAD:VERSION"])?, "1.2.4");
     Ok(())
 }
