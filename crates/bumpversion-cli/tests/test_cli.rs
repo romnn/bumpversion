@@ -2329,6 +2329,82 @@ fn test_files_are_selected_by_the_path_of_their_entry() -> eyre::Result<()> {
     Ok(())
 }
 
+/// An absolute path to a symlink rewrites the target, so the target is part of the release commit.
+/// The link is too, if a hook deletes it.
+#[cfg(unix)]
+#[test]
+fn test_target_of_a_symlinked_version_file_reaches_the_commit() -> eyre::Result<()> {
+    for (hook, changes) in [
+        ("true", vec!["M\t.bumpversion.toml", "M\tVERSION"]),
+        (
+            "rm link",
+            vec!["M\t.bumpversion.toml", "M\tVERSION", "D\tlink"],
+        ),
+    ] {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        fs::write(dir.join("VERSION"), "1.2.3\n")?;
+        std::os::unix::fs::symlink("VERSION", dir.join("link"))?;
+        fs::write(
+            dir.join(".bumpversion.toml"),
+            formatdoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2.3"
+                commit = true
+                pre_commit_hooks = ["{hook}"]
+
+                [[tool.bumpversion.files]]
+                filename = "{link}"
+            "#, link = dir.join("link").display()},
+        )?;
+        git_init(dir)?;
+        git_commit_all(dir)?;
+
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .arg("patch")
+            .assert()
+            .success();
+
+        assert_eq!(release_commit_changes(dir)?, changes);
+        assert_eq!(git_stdout(dir, &["show", "HEAD:VERSION"])?, "1.2.4");
+        assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    }
+    Ok(())
+}
+
+/// The target of a symlink has to be tracked like any other version file.
+#[cfg(unix)]
+#[test]
+fn test_untracked_target_of_a_symlink_stops_the_bump_before_it_writes() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    std::os::unix::fs::symlink("VERSION", dir.join("link"))?;
+    fs::write(
+        dir.join(".bumpversion.toml"),
+        formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+
+            [[tool.bumpversion.files]]
+            filename = "{link}"
+        "#, link = dir.join("link").display()},
+    )?;
+    git_init(dir)?;
+    git_commit_all(dir)?;
+    fs::write(dir.join("VERSION"), "1.2.3\n")?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("VERSION' did not match"));
+    assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.3\n");
+    Ok(())
+}
+
 /// A setup hook can repoint a symlink on the way to a version file.
 /// The bump rewrites the file that the path leads to after the hook.
 #[cfg(unix)]
