@@ -11,4 +11,4 @@
 - **`-a`, `--commit-all` commits every modified tracked file with the bump.** The config key is `commit_all`, and it implies `--allow-dirty`.
 - **A `--no-` flag overrides the environment variable that enables the setting.** `--no-tag` used to lose against `BUMPVERSION_TAG=true`. `BUMPVERSION_TAG=false` now also overrides `tag = true` in the config, and so do the other variables that have a `--no-` counterpart.
 - **A bump updates the config file wherever it is in the repository, and only there.** A symlinked config used to stay at the old version in the release commit, as did one above the directory `--dir` names. A config outside the repository no longer fails a bump that commits.
-- **A new file that is named in both `[[files]]` and `additional_files` is committed.** The bump used to fail when it staged the file.
+- **A new file that is named in both `[[files]]` and `additional_files` is committed.** The bump used to refuse it.

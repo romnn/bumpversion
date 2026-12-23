@@ -1980,24 +1980,35 @@ fn test_config_in_a_submodule_stops_the_bump_before_it_writes() -> eyre::Result<
     Ok(())
 }
 
+/// A repository at `1.2.3` whose `version_file` is new, and is named in both `[[files]]` and
+/// `additional_files`.
+fn new_version_file_repo(version_file: &str) -> eyre::Result<tempfile::TempDir> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        &formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+            additional_files = ["{version_file}"]
+
+            [[tool.bumpversion.files]]
+            filename = "{version_file}"
+        "#},
+    )?;
+    git_commit_all(temp.path())?;
+    let path = temp.path().join(version_file);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, "1.2.3\n")?;
+    Ok(temp)
+}
+
 /// `additional_files` opts in to untracked files, so a new file it names can also hold the version.
 #[test]
 fn test_additional_files_commits_a_new_version_file() -> eyre::Result<()> {
-    let temp = additional_files_repo(r#"["VERSION"]"#)?;
+    let temp = new_version_file_repo("VERSION")?;
     let dir = temp.path();
-    git_stdout(dir, &["rm", "--cached", "VERSION"])?;
-    git_stdout(dir, &["commit", "-m", "untrack the version file"])?;
-
-    // Git refuses to add an ignored file, so the bump stops before it writes.
-    fs::write(dir.join(".git/info/exclude"), "VERSION\n")?;
-    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-        .current_dir(dir)
-        .arg("patch")
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("VERSION' did not match"));
-    assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.3\n");
-    fs::write(dir.join(".git/info/exclude"), "")?;
 
     Command::new(env!("CARGO_BIN_EXE_bumpversion"))
         .current_dir(dir)
@@ -2010,5 +2021,26 @@ fn test_additional_files_commits_a_new_version_file() -> eyre::Result<()> {
         ["M\t.bumpversion.toml", "A\tVERSION"]
     );
     assert_eq!(git_stdout(dir, &["show", "HEAD:VERSION"])?, "1.2.4");
+    Ok(())
+}
+
+/// Git refuses to add an ignored file, and `additional_files` reads `[slug]` as a pattern that does
+/// not match the directory of that name.
+/// Either way the file could not be staged, so the bump stops before it writes.
+#[test]
+fn test_new_version_file_that_cannot_be_staged_stops_the_bump() -> eyre::Result<()> {
+    for version_file in ["VERSION", "app/[slug]/VERSION"] {
+        let temp = new_version_file_repo(version_file)?;
+        let dir = temp.path();
+        fs::write(dir.join(".git/info/exclude"), "/VERSION\n")?;
+
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .arg("patch")
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("VERSION' did not match"));
+        assert_eq!(fs::read_to_string(dir.join(version_file))?, "1.2.3\n");
+    }
     Ok(())
 }

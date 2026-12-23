@@ -386,9 +386,10 @@ where
             .collect()
     }
 
-    /// Fail if git would refuse to stage one of the version files, which would stop the bump halfway.
+    /// Fail if git does not know a version file, because staging it would stop the bump halfway.
     ///
-    /// A file has to be tracked, unless `additional_files` names it, which stages a new file too.
+    /// A version file has to be tracked.
+    /// If a plain `additional_files` entry names it, it can also be new, unless git ignores it.
     async fn check_version_files(&self, configured_files: &FileMap) -> Result<(), VCS::Error> {
         let additional_files = self.config.global.additional_files.as_deref();
         let (named, others): (Vec<&Path>, Vec<&Path>) = self
@@ -396,7 +397,9 @@ where
             .into_iter()
             .partition(|file| {
                 let mut entries = additional_files.unwrap_or_default().iter();
-                entries.any(|entry| self.repo.path().join(entry) == *file)
+                entries.any(|entry| {
+                    !files::is_glob_pattern(entry) && self.repo.path().join(entry) == *file
+                })
             });
         if !named.is_empty() {
             self.repo.check_not_ignored(named).await?;
@@ -824,8 +827,8 @@ where
         next_version_serialized: String,
         ctx: &HashMap<String, String>,
     ) -> Result<(), BumpError<VCS>> {
-        // Listing a path in `additional_files` opts in to everything under it, so these are
-        // staged apart from the other version files, which only ever have their changes staged.
+        // Listing a path in `additional_files` opts in to everything under it, new files included.
+        // The remaining version files only have their changes staged.
         let explicit_paths: IndexSet<&Path> = additional_files
             .iter()
             .map(std::convert::AsRef::as_ref)
