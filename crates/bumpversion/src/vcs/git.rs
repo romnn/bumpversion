@@ -25,6 +25,16 @@ pub enum Error {
     #[error(transparent)]
     CommandFailed(#[from] crate::command::Error),
 
+    /// The root of the working tree could not be resolved.
+    #[error("could not resolve the repository root {}", path.display())]
+    ResolveRoot {
+        /// The root as git reports it.
+        path: PathBuf,
+        /// Underlying I/O error.
+        #[source]
+        source: std::io::Error,
+    },
+
     /// The pattern that extracts the version from a tag could not be compiled.
     #[error("could not build the tag version pattern")]
     Regex(#[from] regex::Error),
@@ -166,7 +176,8 @@ impl GitRepository {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::CommandFailed`] if git cannot be run or this is not a repository.
+    /// Returns [`Error::CommandFailed`] if git cannot be run or this is not a repository, and
+    /// [`Error::ResolveRoot`] if the root it reports cannot be resolved.
     pub async fn contains(&self, file: &Path) -> Result<bool, Error> {
         let mut cmd = Command::new("git");
         cmd.args(["rev-parse", "--show-cdup"])
@@ -175,8 +186,11 @@ impl GitRepository {
         // The way up to the root, such as `../../`.
         // It is an absolute path if `GIT_WORK_TREE` names a tree that the directory is not in.
         let to_root = output.stdout.trim_end_matches(['\r', '\n']);
-        let root = self.path.join(to_root).canonicalize();
-        Ok(root.is_ok_and(|root| file.starts_with(root)))
+        let root = self.path.join(to_root);
+        let root = root
+            .canonicalize()
+            .map_err(|source| Error::ResolveRoot { path: root, source })?;
+        Ok(file.starts_with(root))
     }
 
     /// Returns a dictionary containing revision information.
