@@ -40,8 +40,10 @@ $ bumpversion show current_version
 1.4.2
 ```
 
-- With **one variable**, the output is the bare value. A warning, such as a configured version that
-  differs from the last tag, prints to stdout before it, so a script keeps the last line:
+- With **one variable**, the output is the bare value, so a script can read it with
+  `version=$(bumpversion show current_version)`. Warnings, such as a configured version that differs
+  from the last tag, go to stderr. With an INI config, keep only the last line, because
+  [the INI reader prints to stdout too]({{< ref "/docs/configuration/formats.md#ini" >}}):
   `version=$(bumpversion show current_version | tail -n 1)`.
 - With **two or more**, the output is one `name=value` line per variable:
 

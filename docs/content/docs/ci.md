@@ -122,11 +122,10 @@ A build that needs the version it is producing can read it from the config, with
 ```yaml
 - id: version
   run: |
-    set -o pipefail
-    # Warnings, such as a tag mismatch, print to stdout before the
-    # value, so keep the last line.
-    version=$(bumpversion show current_version | tail -n 1)
+    version=$(bumpversion show current_version)
     echo "version=$version" >> "$GITHUB_OUTPUT"
 ```
 
-Downstream steps then use `${{ steps.version.outputs.version }}`.
+Downstream steps then use `${{ steps.version.outputs.version }}`. A project with an INI config has to
+start the script with `set -o pipefail` and pipe the output through `tail -n 1`, because
+[the INI reader prints to stdout too]({{< ref "/docs/configuration/formats.md#ini" >}}).

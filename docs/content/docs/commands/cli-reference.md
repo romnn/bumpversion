@@ -21,10 +21,10 @@ upper snake case: `--tag-name` reads `BUMPVERSION_TAG_NAME`, and `--no-commit` r
 | --- | --- |
 | `--dir <path>` | The repository directory to run in. Defaults to the current directory. |
 | `--config-file <path>` | Read this file instead of searching. See [Config file formats]({{< ref "/docs/configuration/formats.md#using-another-file-name" >}}). |
-| `--color <choice>` | `auto`, `always`, `always-ansi` or `never`. `auto` colors the output only when stdout is a terminal. |
+| `--color <choice>` | `auto`, `always`, `always-ansi` or `never`. `auto` colors the report only when stdout is a terminal, and log messages only when stderr is one. |
 | `-v`, `--verbose` | Print more of the report. Repeat it for more detail. See [Verbosity](#verbosity). |
 | `-q`, `--quiet` | Print no report, which is the default. Cannot be combined with `-v`. |
-| `--log <level>` | The level of diagnostics, such as warnings. Defaults to `WARN`. `RUST_LOG` overrides it when set. |
+| `--log <level>` | The level of diagnostics, such as warnings, which go to stderr. Defaults to `WARN`. `RUST_LOG` overrides it when set. |
 | `-h`, `--help` | Print the help. |
 | `-V`, `--version` | Print the version. |
 

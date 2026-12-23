@@ -31,8 +31,7 @@ export TMPDIR="$scratch"
 # translated message.
 unset RUST_LOG "${!BUMPVERSION_@}"
 export LC_ALL=C
-# `--color always` colors bumpversion's own output, and CLICOLOR_FORCE the diffs in its report.
-export BUMPVERSION_COLOR=always CLICOLOR_FORCE=1
+export BUMPVERSION_COLOR=always
 
 # Git takes the author from the caller's own config, so that config stays.
 # The settings known to change what the captured git commands print are fixed here instead, above

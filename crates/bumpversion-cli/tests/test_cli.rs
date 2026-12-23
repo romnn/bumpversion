@@ -437,8 +437,36 @@ fn test_rust_log_env_var_is_honored() -> eyre::Result<()> {
         .args(["show", "current_version"]);
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("DEBUG"))
+        .stdout("1.2.3\n")
+        .stderr(predicate::str::contains("DEBUG"))
         .stderr(predicate::str::contains("invalid log filter").not());
+    Ok(())
+}
+
+/// `--color` decides for the whole report, the diffs included, whatever the environment asks for.
+#[test]
+fn test_color_flag_controls_the_whole_report() -> eyre::Result<()> {
+    let temp = armed_repo()?;
+    let report = |color: &str, clicolor_force: &str| -> eyre::Result<String> {
+        let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(temp.path())
+            .env("CLICOLOR_FORCE", clicolor_force)
+            .args(["--color", color, "--dry-run", "-v", "patch"])
+            .output()?;
+        assert!(output.status.success());
+        Ok(String::from_utf8(output.stdout)?)
+    };
+
+    // The diff's header reads like this only when it has no colors.
+    let plain_header = "Differences (-before|+after)";
+
+    let colored = report("always", "0")?;
+    assert!(colored.contains("Differences"));
+    assert!(!colored.contains(plain_header));
+
+    let plain = report("never", "1")?;
+    assert!(plain.contains(plain_header));
+    assert!(!plain.contains('\x1b'));
     Ok(())
 }
 
