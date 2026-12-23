@@ -84,6 +84,9 @@ and the configured `current_version` as the new one. Then it:
   [`additional_files`]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}});
 - creates the tag, and runs the post-commit hooks.
 
+Pass `finalize` the options you gave the bump, such as `--dir` or `--commit-all`. Leave out only
+`--current-version` and `--new-version`, because `finalize` reads the new version from the config.
+
 It does not rewrite the files again, and it does not run the setup hooks. It honors the configured
 `commit` and `tag` settings.
 
@@ -128,6 +131,9 @@ git reset --keep HEAD~1
 `--keep` moves the branch back one commit and puts the files, the config included, back at the old
 version. It refuses to run when that would overwrite uncommitted changes. Then bump again with the
 right part.
+
+A bump with `--commit-all` also committed your own edits, and `--keep` takes them out of the files.
+Use `git reset HEAD~1` instead, which leaves every file as it is, and undo only the version changes.
 
 Once the tag is pushed, others may have fetched it or a publish workflow may have run on it. Release
 the next version instead of rewriting the history.

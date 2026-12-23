@@ -488,6 +488,7 @@ pub(crate) fn parse_global_config<'de>(
         .transpose()?;
     let dry_run = table.get("dry_run").map(as_bool).transpose()?;
     let commit = table.get("commit").map(as_bool).transpose()?;
+    let commit_all = table.get("commit_all").map(as_bool).transpose()?;
     let tag = table.get("tag").map(as_bool).transpose()?;
     let sign_tags = table
         .get("sign_tag")
@@ -543,6 +544,7 @@ pub(crate) fn parse_global_config<'de>(
             ignore_missing_version,
             dry_run,
             commit,
+            commit_all,
             tag,
             sign_tags,
             tag_name,
@@ -1832,6 +1834,7 @@ pub mod tests {
                     "new_version".to_string()
                 )])),
                 commit: Some(true),
+                commit_all: Some(false),
                 commit_args: Some("--no-verify".to_string()),
                 current_version: Some("0.29.0".to_string()),
                 ignore_missing_files: Some(false),

@@ -55,6 +55,7 @@ upper snake case: `--tag-name` reads `BUMPVERSION_TAG_NAME`, and `--no-commit` r
 | `-n`, `--dry-run` | Write nothing; only report. |
 | `--allow-dirty`, `--no-allow-dirty` | Proceed on a tree with uncommitted changes, or refuse to. |
 | `--commit`, `--no-commit` | Commit the release, or do not. |
+| `-a`, `--commit-all`, `--no-commit-all` | Commit every modified tracked file with the release, or only its own files. See [Committing other changes too]({{< ref "/docs/configuration/vcs.md#committing-other-changes-too" >}}). |
 | `--tag`, `--no-tag` | Create the tag, or do not. |
 | `--sign-tags`, `--no-sign-tags` | Sign the tag, or do not. |
 | `--tag-name <template>` | The tag name. Accepts `{new_version}` only. |

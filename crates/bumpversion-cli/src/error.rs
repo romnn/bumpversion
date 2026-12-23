@@ -92,7 +92,8 @@ pub enum Error {
 
 /// The situation after a bump stopped before its commit.
 const RECOVER: &str = "The version changes are still in your working tree. \
-    Either revert them and start over, or fix the issue and run:";
+    Either revert them and start over, or fix the issue and run this with the bump's options, \
+    except --current-version and --new-version:";
 
 /// The command that resumes an interrupted bump.
 const RECOVER_COMMAND: &str = "bumpversion finalize --allow-dirty";

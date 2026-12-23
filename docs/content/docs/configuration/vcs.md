@@ -33,6 +33,24 @@ The commit holds every file the run rewrote, the config file, and the files list
 [`additional_files`]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}}). The
 [verbose report]({{< ref "/docs/commands/bump.md" >}}) lists them before the commit message. Anything else already staged goes into the commit too, so keep the index empty before a bump.
 
+## Committing other changes too
+
+A release often includes edits that the bump does not make, such as a changelog entry. `--commit-all`,
+or `-a`, commits every modified tracked file along with the version change, like `git commit --all`:
+
+```sh
+bumpversion minor --commit --commit-all
+```
+
+- It covers the whole Git repository, also when `--dir` names a directory inside it.
+- Changes that a `pre_commit_hooks` entry makes to tracked files are included.
+- Untracked files are left out, except those that `additional_files` lists. `git add` a file first to
+  include it.
+- It allows uncommitted changes, unless `--no-allow-dirty` is passed too.
+- It does not turn the commit on. `--commit` is not needed when the config sets `commit = true`.
+
+`commit_all = true` does the same for every bump, and `--no-commit-all` overrides it for one run.
+
 ## Messages and tag names
 
 Three templates control the text of the commit and the tag:

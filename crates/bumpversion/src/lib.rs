@@ -397,6 +397,16 @@ where
             .map_err(BumpError::AdditionalFiles)
     }
 
+    /// The arguments for `git commit` besides the message.
+    fn commit_args(&self) -> Vec<String> {
+        let commit_args = self.config.global.commit_args.as_deref();
+        let mut args = commit_args.and_then(shlex::split).unwrap_or_default();
+        if self.config.global.commit_all {
+            args.insert(0, "--all".to_string());
+        }
+        args
+    }
+
     fn new_version_tag(
         &self,
         context: &HashMap<String, String>,
@@ -795,7 +805,8 @@ where
     /// This will:
     /// 1. Collect files modified according to `configured_files` and any `additional_files`.
     /// 2. Stage these files along with the configuration file if present.
-    /// 3. Commit with the configured commit message and arguments.
+    /// 3. Commit with the configured commit message and arguments, along with every other modified
+    ///    tracked file if `commit_all` is set.
     /// 4. If tagging is enabled in config, create a new tag with the configured name and message.
     ///
     /// # Arguments
@@ -819,14 +830,6 @@ where
         next_version_serialized: String,
         ctx: &HashMap<String, String>,
     ) -> Result<(), BumpError<VCS>> {
-        let extra_args = self
-            .config
-            .global
-            .commit_args
-            .as_deref()
-            .and_then(shlex::split)
-            .unwrap_or_default();
-
         let files_to_commit = self.version_files(configured_files);
 
         // Listing a path in `additional_files` opts in to everything under it, so these are
@@ -841,10 +844,16 @@ where
             self.logger
                 .log(Verbosity::Low, &format!("{}", "[commit]".magenta()));
 
-            for path in files_to_commit.iter().chain(&explicit_paths) {
+            let commit_all = self.config.global.commit_all;
+            let added = files_to_commit
+                .iter()
+                .chain(&explicit_paths)
+                .map(|path| path.to_string_lossy())
+                .chain(commit_all.then_some("all modified tracked files".into()));
+            for name in added {
                 self.logger.log(
                     Verbosity::Low,
-                    &format!("\t{} {}", "   add".dimmed(), path.to_string_lossy().cyan()),
+                    &format!("\t{} {}", "   add".dimmed(), name.cyan()),
                 );
             }
             if !self.config.global.dry_run {
@@ -875,7 +884,7 @@ where
                     ),
                 ];
                 self.repo
-                    .commit(commit_message.as_str(), extra_args.as_slice(), env)
+                    .commit(commit_message.as_str(), self.commit_args(), env)
                     .await
                     .map_err(BumpError::Commit)?;
             }

@@ -288,6 +288,25 @@ pub struct Options {
     pub no_commit: Option<bool>,
 
     #[clap(
+        short = 'a',
+        long = "commit-all",
+        help = "commit every modified tracked file with the bump (implies --allow-dirty)",
+        env = "BUMPVERSION_COMMIT_ALL",
+        action = clap::ArgAction::SetTrue,
+        global = true,
+    )]
+    pub commit_all: Option<bool>,
+
+    #[clap(
+        long = "no-commit-all",
+        help = "commit only the files of the release",
+        env = "BUMPVERSION_NO_COMMIT_ALL",
+        action = clap::ArgAction::SetTrue,
+        global = true,
+    )]
+    pub no_commit_all: Option<bool>,
+
+    #[clap(
         long = "tag",
         help = "create a tag in version control",
         env = "BUMPVERSION_TAG",
@@ -384,6 +403,8 @@ pub fn fix(options: &mut Options) {
         &mut options.dry_run,
         &mut options.commit,
         &mut options.no_commit,
+        &mut options.commit_all,
+        &mut options.no_commit_all,
         &mut options.tag,
         &mut options.no_tag,
         &mut options.sign_tags,
@@ -541,8 +562,14 @@ pub fn global_cli_config(options: &Options) -> Result<bumpversion::config::Globa
         .map(|value| format_string("message", value))
         .transpose()?;
 
+    let commit_all = options.commit_all.or(options.no_commit_all.invert());
+
     let cli_overrides = bumpversion::config::GlobalConfig {
-        allow_dirty: options.allow_dirty.or(options.no_allow_dirty.invert()),
+        // `--commit-all` also overrides an `allow_dirty = false` in the config.
+        allow_dirty: options
+            .allow_dirty
+            .or(options.no_allow_dirty.invert())
+            .or(options.commit_all),
         current_version: options.current_version.clone(),
         parse_version_pattern,
         serialize_version_patterns,
@@ -557,6 +584,7 @@ pub fn global_cli_config(options: &Options) -> Result<bumpversion::config::Globa
             .or(options.no_ignore_missing_version.invert()),
         dry_run: options.dry_run,
         commit: options.commit.or(options.no_commit.invert()),
+        commit_all,
         tag: options.tag.or(options.no_tag.invert()),
         sign_tags: options.sign_tags.or(options.no_sign_tag.invert()),
         tag_name,
