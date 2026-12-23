@@ -7,7 +7,7 @@
 use bumpversion::{
     BumpError,
     command::Error as CommandError,
-    config, hooks,
+    config,
     vcs::git::{self, GitRepository},
 };
 use colored::Colorize;
@@ -108,11 +108,9 @@ impl Error {
             Self::Bump(
                 BumpError::SetupHook(hook)
                 | BumpError::PreCommitHook(hook)
-                | BumpError::PostCommitHook(hook),
-            ) => {
-                let hooks::Error::Command(command) = hook;
-                Some(command)
-            }
+                | BumpError::PostCommitHook(hook)
+                | BumpError::ParseHook(hook),
+            ) => Some(hook),
             Self::Bump(
                 BumpError::CheckTracked(git)
                 | BumpError::Add(git)

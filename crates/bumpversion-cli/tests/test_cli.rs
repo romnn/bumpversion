@@ -1023,6 +1023,7 @@ fn test_hooks_run_the_whole_script() -> eyre::Result<()> {
     Ok(())
 }
 
+/// The pattern is expanded after the hook, which creates the file.
 #[test]
 fn test_pre_commit_hook_additional_file_reaches_commit() -> eyre::Result<()> {
     let temp = repo_with(
@@ -1033,14 +1034,13 @@ fn test_pre_commit_hook_additional_file_reaches_commit() -> eyre::Result<()> {
             commit = true
             tag = false
             pre_commit_hooks = ['printf "version=%s\n" "$BVHOOK_NEW_VERSION" > Cargo.lock']
-            additional_files = ["Cargo.lock"]
+            additional_files = ["*.lock"]
 
             [[tool.bumpversion.files]]
             filename = "VERSION"
         "#},
     )?;
     fs::write(temp.path().join("VERSION"), "1.0.0")?;
-    fs::write(temp.path().join("Cargo.lock"), "version=1.0.0\n")?;
     git_commit_all(temp.path())?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
@@ -1533,7 +1533,7 @@ fn test_additional_files_commits_deleted_tracked_file() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A glob entry expands to its matches, including new files in a matched directory.
+/// A glob entry expands to its matches, including new files.
 #[test]
 fn test_additional_files_glob_commits_new_and_modified_files() -> eyre::Result<()> {
     let temp = additional_files_repo(r#"["docs/*.md"]"#)?;
@@ -2095,15 +2095,15 @@ fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
         ),
         (
             formatdoc! {r#"
-                additional_files = ["docs/*["]
+                tag_name = "-{{new_version}}"
                 {version_file}"#},
-            "failed to resolve additional_files",
+            r#"tag_name renders to "-1.2.4""#,
         ),
         (
             formatdoc! {r#"
-                post_commit_hooks = ["echo 'released"]
+                additional_files = ["docs/*["]
                 {version_file}"#},
-            "hook has an unclosed quote",
+            "failed to resolve additional_files",
         ),
         // The second file fails, after the first one was read without a problem.
         (
@@ -2138,6 +2138,46 @@ fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
             assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
             assert_eq!(git_stdout(dir, &["rev-parse", "HEAD"])?, head);
             assert_eq!(git_stdout(dir, &["tag"])?, "");
+        }
+    }
+    Ok(())
+}
+
+/// The shell checks the hooks that follow the rewrite before it, and only in a real run.
+#[test]
+fn test_hook_that_cannot_be_parsed_stops_the_bump_before_it_writes() -> eyre::Result<()> {
+    for (hook, is_valid) in [
+        ("echo 'released", false),
+        (r#"echo "$(echo 'released)""#, false),
+        ("true # it's released", true),
+    ] {
+        let temp = repo_with(
+            ".bumpversion.toml",
+            &formatdoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2.3"
+                commit = true
+                post_commit_hooks = ['''{hook}''']
+            "#},
+        )?;
+        let dir = temp.path();
+        git_commit_all(dir)?;
+
+        let bump = |args: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                .current_dir(dir)
+                .args(args)
+                .assert()
+        };
+        bump(&["--dry-run", "patch"]).success();
+        if is_valid {
+            bump(&["patch"]).success();
+        } else {
+            bump(&["patch"])
+                .code(1)
+                .stderr(predicate::str::contains("could not parse a hook"));
+            assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+            assert_eq!(git_stdout(dir, &["log", "--format=%s"])?, "initial commit");
         }
     }
     Ok(())

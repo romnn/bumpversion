@@ -135,25 +135,21 @@ where
     VCS: crate::vcs::VersionControlSystem,
     L: crate::logging::Log,
 {
-    /// Check the quoting of all hooks.
-    ///
-    /// The shell would report a mistake too, but for the later stages only after the files have
-    /// been rewritten.
+    /// Check the syntax of the hooks that run after the files have been rewritten.
     ///
     /// # Errors
-    /// Returns [`BumpError::InvalidHook`] for the first hook with an unclosed quote or a trailing
-    /// backslash.
-    ///
-    /// [`BumpError::InvalidHook`]: crate::BumpError::InvalidHook
-    pub(crate) fn check_hooks(&self) -> Result<(), crate::BumpError<VCS>> {
+    /// Returns the error of the shell for the first hook that it cannot parse.
+    pub(crate) async fn check_commit_hooks(&self) -> Result<(), CommandError> {
         let global = &self.config.global;
-        let hooks = [
-            &global.setup_hooks,
-            &global.pre_commit_hooks,
-            &global.post_commit_hooks,
-        ];
-        for script in hooks.into_iter().flatten() {
-            shlex::split(script).ok_or_else(|| crate::BumpError::InvalidHook(script.clone()))?;
+        for script in global
+            .pre_commit_hooks
+            .iter()
+            .chain(&global.post_commit_hooks)
+        {
+            let mut cmd = Command::new("sh");
+            // `-n` reads the script without running it.
+            cmd.args(["-n", "-c", script]).current_dir(self.repo.path());
+            command::run_command(&mut cmd).await?;
         }
         Ok(())
     }
@@ -162,7 +158,10 @@ where
     ///
     /// # Errors
     /// When one of the user-provided setup hooks exits with a non-zero exit code.
-    pub async fn run_setup_hooks(&self, current_version: Option<&Version>) -> Result<(), Error> {
+    pub async fn run_setup_hooks(
+        &self,
+        current_version: Option<&Version>,
+    ) -> Result<(), CommandError> {
         let env = setup_hook_env(&self.tag_and_revision, current_version);
 
         let setup_hooks = &self.config.global.setup_hooks;
@@ -187,7 +186,7 @@ where
         new_version: Option<&Version>,
         new_version_serialized: &str,
         new_version_tag: Option<&str>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), CommandError> {
         let env = pre_and_post_commit_hook_env(
             &self.tag_and_revision,
             current_version,
@@ -218,7 +217,7 @@ where
         new_version: Option<&Version>,
         new_version_serialized: &str,
         new_version_tag: Option<&str>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), CommandError> {
         let env = pre_and_post_commit_hook_env(
             &self.tag_and_revision,
             current_version,
@@ -240,20 +239,12 @@ where
     }
 }
 
-/// Errors that can occur during hook execution.
-#[derive(thiserror::Error, Debug)]
-pub enum Error {
-    /// Error running an external command.
-    #[error(transparent)]
-    Command(#[from] CommandError),
-}
-
 /// Runs command-line programs using the shell
 async fn run_hook(
     script: &str,
     working_dir: &Path,
     env: &HashMap<String, String>,
-) -> Result<Output, Error> {
+) -> Result<Output, CommandError> {
     let mut cmd = Command::new("sh");
     // `sh -c` takes the whole script as one argument. Passing the split tokens
     // instead made only the first word the script and turned the rest into
@@ -272,7 +263,7 @@ async fn run_hooks(
     working_dir: &Path,
     env: impl Iterator<Item = (String, String)>,
     dry_run: bool,
-) -> Result<(), Error> {
+) -> Result<(), CommandError> {
     let env = env.collect();
     for script in hooks {
         if dry_run {

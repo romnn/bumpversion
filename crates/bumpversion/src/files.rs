@@ -432,16 +432,25 @@ fn literal_glob_prefix(base_dir: &Path) -> PathBuf {
     prefix
 }
 
-/// Check the patterns among the `additional_files` entries.
+/// Parse an `additional_files` pattern, which is relative to `base_dir`.
+fn parse_additional_pattern(
+    pattern: &Path,
+    base_dir: &Path,
+) -> Result<glob::Paths, glob::PatternError> {
+    let pattern = literal_glob_prefix(base_dir).join(pattern);
+    glob::glob_with(&pattern.to_string_lossy(), GLOB_OPTIONS)
+}
+
+/// Check the patterns among the `additional_files` entries without expanding them.
 ///
-/// They are expanded only after the files have been rewritten, because a hook may create matches.
+/// They are expanded after the pre-commit hooks, which may create matching files.
 ///
 /// # Errors
 ///
 /// Returns [`GlobError::Pattern`] for the first pattern that is invalid.
-pub fn check_additional_files(entries: &[PathBuf]) -> Result<(), GlobError> {
+pub fn check_additional_files(entries: &[PathBuf], base_dir: &Path) -> Result<(), GlobError> {
     for entry in entries.iter().filter(|entry| is_glob_pattern(entry)) {
-        glob::Pattern::new(&entry.to_string_lossy())?;
+        parse_additional_pattern(entry, base_dir)?;
     }
     Ok(())
 }
@@ -473,13 +482,8 @@ pub fn resolve_additional_files(
             });
             continue;
         }
-        let pattern = if entry.is_absolute() {
-            entry.clone()
-        } else {
-            literal_glob_prefix(base_dir).join(entry)
-        };
         let mut matches: Vec<PathBuf> =
-            glob::glob_with(&pattern.to_string_lossy(), GLOB_OPTIONS)?.collect::<Result<_, _>>()?;
+            parse_additional_pattern(entry, base_dir)?.collect::<Result<_, _>>()?;
         if matches.is_empty() {
             tracing::warn!(
                 "additional_files pattern {} did not match any files",

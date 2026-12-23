@@ -245,13 +245,13 @@ where
     EmptyVersion,
     /// A configured setup hook failed.
     #[error("setup hook failed")]
-    SetupHook(#[source] crate::hooks::Error),
+    SetupHook(#[source] command::Error),
     /// A configured pre-commit hook failed.
     #[error("pre-commit hook failed")]
-    PreCommitHook(#[source] crate::hooks::Error),
+    PreCommitHook(#[source] command::Error),
     /// A configured post-commit hook failed.
     #[error("post-commit hook failed")]
-    PostCommitHook(#[source] crate::hooks::Error),
+    PostCommitHook(#[source] command::Error),
     /// An error occurred while bumping the version component.
     #[error("failed to bump version")]
     Bump(#[from] crate::version::BumpError),
@@ -264,9 +264,9 @@ where
     /// A template could not be rendered.
     #[error(transparent)]
     Format(#[from] f_string::FormatError),
-    /// A hook cannot be split like a shell command line.
-    #[error("hook has an unclosed quote or a trailing backslash: {0}")]
-    InvalidHook(String),
+    /// The shell cannot parse a hook.
+    #[error("could not parse a hook")]
+    ParseHook(#[source] command::Error),
     /// The tag name could not be checked.
     #[error("failed to check the tag name")]
     CheckTagName(#[source] VCS::Error),
@@ -401,14 +401,15 @@ where
         self.repo.check_tracked(others).await
     }
 
+    /// The `additional_files` entries, which only a commit stages.
+    fn additional_entries(&self) -> &[PathBuf] {
+        let global = &self.config.global;
+        let entries = global.additional_files.as_deref();
+        entries.filter(|_| global.commit).unwrap_or_default()
+    }
+
     fn additional_files(&self) -> Result<Vec<PathBuf>, BumpError<VCS>> {
-        let entries = self
-            .config
-            .global
-            .additional_files
-            .as_deref()
-            .unwrap_or_default();
-        files::resolve_additional_files(entries, self.repo.path())
+        files::resolve_additional_files(self.additional_entries(), self.repo.path())
             .map_err(BumpError::AdditionalFiles)
     }
 
@@ -416,8 +417,14 @@ where
     /// are used after the files have been rewritten.
     async fn release(&self, context: &HashMap<String, String>) -> Result<Release, BumpError<VCS>> {
         let global = &self.config.global;
-        let additional_files = global.additional_files.as_deref().unwrap_or_default();
-        files::check_additional_files(additional_files).map_err(BumpError::AdditionalFiles)?;
+        files::check_additional_files(self.additional_entries(), self.repo.path())
+            .map_err(BumpError::AdditionalFiles)?;
+        // A dry run does not need a shell.
+        if !global.dry_run {
+            self.check_commit_hooks()
+                .await
+                .map_err(BumpError::ParseHook)?;
+        }
 
         let commit = if global.commit {
             let commit_args = global.commit_args.as_deref().unwrap_or_default();
@@ -591,7 +598,6 @@ where
             ),
         );
 
-        self.check_hooks()?;
         self.run_setup_hooks(Some(&current_version))
             .await
             .map_err(BumpError::SetupHook)?;
@@ -701,7 +707,6 @@ where
             Some(new_version_serialized),
         )
         .collect();
-        self.check_hooks()?;
         let release = self.release(&context).await?;
 
         self.run_pre_commit_hooks(
