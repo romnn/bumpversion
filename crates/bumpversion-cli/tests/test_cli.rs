@@ -770,7 +770,7 @@ fn test_pre_commit_failure_has_recovery_guidance() -> eyre::Result<()> {
         .stderr(predicate::str::contains("WARN bumpversion::hooks").not())
         .stderr(predicate::str::contains("Backtrace omitted").not())
         .stderr(predicate::str::ends_with(indoc! {"
-            Either revert them and start over, or fix the issue and run:
+            Either revert them and start over, or fix the issue and run this with the options you passed to the bump:
 
               bumpversion finalize --allow-dirty
         "}));
@@ -825,7 +825,7 @@ fn test_stage_failure_has_recovery_guidance() -> eyre::Result<()> {
         .stderr(predicate::str::contains("did not match any files"))
         .stderr(predicate::str::contains("Backtrace omitted").not())
         .stderr(predicate::str::ends_with(indoc! {"
-            Either revert them and start over, or fix the issue and run:
+            Either revert them and start over, or fix the issue and run this with the options you passed to the bump:
 
               bumpversion finalize --allow-dirty
         "}));
@@ -1557,11 +1557,11 @@ fn test_additional_files_glob_commits_new_and_modified_files() -> eyre::Result<(
     Ok(())
 }
 
-/// `--commit-all` commits every modified tracked file, those a pre-commit hook changed included, and
-/// leaves untracked files out.
+/// `--commit-all` commits every modified tracked file, those a pre-commit hook changed included.
+/// An untracked file is committed only if `additional_files` lists it.
 #[test]
 fn test_commit_all_commits_every_modified_tracked_file() -> eyre::Result<()> {
-    let temp = additional_files_repo("[]")?;
+    let temp = additional_files_repo(r#"["deployment"]"#)?;
     let dir = temp.path();
     let config = fs::read_to_string(dir.join(".bumpversion.toml"))?;
     fs::write(
@@ -1576,6 +1576,7 @@ fn test_commit_all_commits_every_modified_tracked_file() -> eyre::Result<()> {
     )?;
     fs::write(dir.join("notes.txt"), "changed\n")?;
     fs::write(dir.join("untracked.txt"), "untracked\n")?;
+    fs::write(dir.join("deployment/new.md"), "new\n")?;
 
     Command::new(env!("CARGO_BIN_EXE_bumpversion"))
         .current_dir(dir)
@@ -1588,6 +1589,7 @@ fn test_commit_all_commits_every_modified_tracked_file() -> eyre::Result<()> {
         [
             "M\t.bumpversion.toml",
             "M\tVERSION",
+            "A\tdeployment/new.md",
             "M\tdocs/b.md",
             "M\tnotes.txt",
         ]

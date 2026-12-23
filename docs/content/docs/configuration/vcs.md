@@ -39,13 +39,15 @@ A release often includes edits that the bump does not make, such as a changelog 
 or `-a`, commits every modified tracked file along with the version change, like `git commit --all`:
 
 ```sh
-bumpversion minor -a
+bumpversion minor --commit --commit-all
 ```
 
-- Changes that a pre-commit hook makes to tracked files are included. Untracked files are not:
-  `git add` one first to include it.
+- It covers the whole Git repository, also when `--dir` names a directory inside it.
+- Changes that a `pre_commit_hooks` entry makes to tracked files are included.
+- Untracked files are left out, except those that `additional_files` lists. `git add` a file first to
+  include it.
 - It allows uncommitted changes, unless `--no-allow-dirty` is passed too.
-- It selects what is committed, so it has no effect when `commit` is off.
+- It does not turn the commit on. `--commit` is not needed when the config sets `commit = true`.
 
 `commit_all = true` does the same for every bump, and `--no-commit-all` overrides it for one run.
 

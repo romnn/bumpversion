@@ -2,6 +2,6 @@ $ bumpversion patch
 [1;31merror:[0m pre-commit hook failed with exit code 1
   cd /tmp/widget && sh -c false
 
-The version changes are still in your working tree. Either revert them and start over, or fix the issue and run:
+The version changes are still in your working tree. Either revert them and start over, or fix the issue and run this with the options you passed to the bump:
 
   [1mbumpversion finalize --allow-dirty[0m

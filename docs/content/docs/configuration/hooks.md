@@ -58,7 +58,7 @@ whose package version has just changed.
 
 A file that a pre-commit hook writes, and that no `[[files]]` entry produced, must also be listed in
 [`additional_files`]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}}). Otherwise it
-is not staged.
+is not staged, unless git tracks it and `commit_all` is on.
 
 **`post_commit_hooks`** run after the commit and tag steps, even when both are off, for work such as publishing, notifying, or
 starting a build. A failure aborts the run, but it cannot undo the commit and the tag. See

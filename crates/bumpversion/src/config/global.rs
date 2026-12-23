@@ -251,7 +251,7 @@ impl GlobalConfig {
         let default = GlobalConfigFinalized::default();
         let commit_all = self.commit_all.unwrap_or(default.commit_all);
         GlobalConfigFinalized {
-            // Only a dirty tree has other files for `commit_all` to commit.
+            // `commit_all` allows a dirty tree, unless `allow_dirty` is set to say otherwise.
             allow_dirty: self.allow_dirty.unwrap_or(commit_all),
             current_version: self.current_version.or(default.current_version),
             parse_version_pattern: self
