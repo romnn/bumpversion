@@ -38,7 +38,8 @@ If no file has a usable section, the run fails with `no bumpversion configuratio
 
 ## Using another file name
 
-`--config-file <path>` reads one file instead of searching. Give an absolute path: a relative one is not supported yet. The format follows the file name:
+`--config-file <path>` reads one file instead of searching. A relative path starts at
+the directory you run the command in, also with `--dir`. The format follows the file name:
 
 - a `.cfg` or `.ini` name is read as INI;
 - `pyproject.toml` and `setup.cfg` are read in their own layouts;

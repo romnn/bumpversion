@@ -419,6 +419,9 @@ fn resolve_glob_files(
 ) -> Result<Vec<PathBuf>, GlobError> {
     let included: HashSet<PathBuf> =
         glob::glob_with(pattern, GLOB_OPTIONS)?.collect::<Result<_, _>>()?;
+    if included.is_empty() {
+        tracing::warn!("glob {pattern} did not match any files");
+    }
 
     let excluded: HashSet<PathBuf> = exclude_patterns
         .iter()
@@ -442,6 +445,7 @@ pub type FileMap = IndexMap<PathBuf, Vec<FileChange>>;
 /// Build the file map from `config`, expanding glob patterns and relative paths.
 ///
 /// Applies `parts` (version component configs) and resolves paths under `base_dir`.
+/// A relative glob pattern is expanded in the current directory.
 ///
 /// # Errors
 ///

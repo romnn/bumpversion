@@ -87,8 +87,8 @@ How patterns match:
   spelled on a file system that distinguishes case.
 - A `*` matches within one directory level, so `packages/*/package.json` does not reach
   `packages/x/y/package.json`. A `**` matches at any depth.
-- A glob resolves from the directory `bumpversion` runs in, and `--dir` does not change that.
-- A glob that matches nothing is not an error. Only a literal `filename` fails when its file is
+- A glob is relative to the directory `bumpversion` runs in, or to the one `--dir` names.
+- A glob that matches nothing is a warning, not an error. Only a literal `filename` fails when its file is
   missing.
 
 A broad pattern can take in files you did not mean, so use `glob_exclude` for those.
