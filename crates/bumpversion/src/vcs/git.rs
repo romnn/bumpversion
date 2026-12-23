@@ -348,6 +348,18 @@ impl VersionControlSystem for GitRepository {
         Ok(())
     }
 
+    async fn check_add<P>(&self, files: impl IntoIterator<Item = P>) -> Result<(), Error>
+    where
+        P: AsRef<std::ffi::OsStr>,
+    {
+        let mut cmd = Command::new("git");
+        cmd.args(["add", "--dry-run", "--update"])
+            .args(files)
+            .current_dir(&self.path);
+        let _add_output = run_command(&mut cmd).await?;
+        Ok(())
+    }
+
     async fn add_all<P>(&self, paths: impl IntoIterator<Item = P>) -> Result<(), Error>
     where
         P: AsRef<std::ffi::OsStr>,
@@ -357,25 +369,6 @@ impl VersionControlSystem for GitRepository {
         cmd.args(["add", "--"]).args(paths).current_dir(&self.path);
         let _add_output = run_command(&mut cmd).await?;
         Ok(())
-    }
-
-    async fn untracked_files<P>(
-        &self,
-        files: impl IntoIterator<Item = P>,
-    ) -> Result<Vec<PathBuf>, Error>
-    where
-        P: AsRef<std::ffi::OsStr>,
-    {
-        let mut cmd = Command::new("git");
-        cmd.args(["--literal-pathspecs", "ls-files", "--others", "-z", "--"])
-            .args(files)
-            .current_dir(&self.path);
-        let output = run_command(&mut cmd).await?;
-        Ok(output
-            .stdout
-            .split_terminator('\0')
-            .map(PathBuf::from)
-            .collect())
     }
 
     async fn dirty_files(&self) -> Result<Vec<PathBuf>, Error> {

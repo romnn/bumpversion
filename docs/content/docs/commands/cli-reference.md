@@ -111,9 +111,9 @@ None of the four config files has a usable section. Run in the repository root, 
 
 A tracked file has uncommitted changes. Commit them, or pass `--allow-dirty`.
 
-### `the release needs files that git does not track`
+### `the release files cannot be staged with exit code <code>`
 
-The config file or a configured file is untracked or ignored. Commit the files the message lists, then bump again.
+The config file or a configured file is not tracked by git. Nothing was rewritten. Commit the files that git's message names, then bump again.
 
 ### `missing version component to bump`
 

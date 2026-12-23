@@ -52,12 +52,6 @@ pub enum Error {
         /// The files with uncommitted changes, relative to the repository.
         files: Vec<PathBuf>,
     },
-    /// The release commit would hold files that git does not track.
-    #[error("the release needs files that git does not track")]
-    Untracked {
-        /// The untracked files, relative to the repository.
-        files: Vec<PathBuf>,
-    },
     /// Neither a subcommand nor a positional argument names the component to bump.
     #[error("missing version component to bump")]
     MissingComponent,
@@ -115,7 +109,12 @@ impl Error {
                 hooks::Error::Command(command) => Some(command),
                 hooks::Error::Shell(_) => None,
             },
-            Self::Bump(BumpError::Add(git) | BumpError::Commit(git) | BumpError::Tag(git))
+            Self::Bump(
+                BumpError::CheckAdd(git)
+                | BumpError::Add(git)
+                | BumpError::Commit(git)
+                | BumpError::Tag(git),
+            )
             | Self::Git(git) => match git {
                 git::Error::CommandFailed(command) => Some(command),
                 _ => None,
@@ -129,9 +128,6 @@ impl Error {
         match self {
             Self::Dirty { .. } => Some(
                 "Commit or stash these changes, or pass --allow-dirty to bump anyway.".to_string(),
-            ),
-            Self::Untracked { .. } => Some(
-                "Nothing was changed. Commit these files first, then bump again.".to_string(),
             ),
             Self::ConfigNotFound { dir } => {
                 let candidates: Vec<String> = config::config_file_locations(dir)
@@ -149,6 +145,10 @@ impl Error {
             }
             Self::MissingComponent => Some(
                 "Name the component to bump, for example `bumpversion patch`, or pass --new-version."
+                    .to_string(),
+            ),
+            Self::Bump(BumpError::CheckAdd(_)) => Some(
+                "No file was rewritten. Commit the files git does not know, then bump again."
                     .to_string(),
             ),
             Self::Bump(BumpError::PreCommitHook(_) | BumpError::Add(_) | BumpError::Commit(_)) => {
@@ -239,7 +239,7 @@ pub fn render(error: &Error) -> String {
 
     let mut sections = vec![head];
 
-    if let Error::Dirty { files } | Error::Untracked { files } = error {
+    if let Error::Dirty { files } = error {
         let files: Vec<String> = files
             .iter()
             .map(|file| file.display().to_string().cyan().to_string())

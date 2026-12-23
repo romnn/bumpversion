@@ -78,6 +78,14 @@ pub trait VersionControlSystem {
     where
         P: AsRef<std::ffi::OsStr>;
 
+    /// Fail if [`add`](Self::add) could not stage `files`, without staging anything.
+    fn check_add<P>(
+        &self,
+        files: impl IntoIterator<Item = P>,
+    ) -> impl Future<Output = Result<(), Self::Error>>
+    where
+        P: AsRef<std::ffi::OsStr>;
+
     /// Stage every change at the given paths, including untracked files.
     ///
     /// A directory is staged recursively, so new, renamed, and deleted files below it are all
@@ -113,14 +121,6 @@ pub trait VersionControlSystem {
 
     /// List all tags in the repository.
     fn tags(&self) -> impl Future<Output = Result<Vec<String>, Self::Error>>;
-
-    /// List those of `files` that exist but are not tracked, ignored files included.
-    fn untracked_files<P>(
-        &self,
-        files: impl IntoIterator<Item = P>,
-    ) -> impl Future<Output = Result<Vec<PathBuf>, Self::Error>>
-    where
-        P: AsRef<std::ffi::OsStr>;
 
     /// List files with uncommitted changes.
     fn dirty_files(&self) -> impl Future<Output = Result<Vec<PathBuf>, Self::Error>>;

@@ -82,7 +82,7 @@ Each part of it does one job:
 
 The config file is not listed because `bumpversion` always rewrites its `current_version` and
 commits it with the release. That is also why it has to be committed before the first bump, which
-refuses to start while git does not track the file.
+stops before it rewrites anything while git does not track the file.
 
 > [!TIP]
 > In a Rust project, `Cargo.lock` also records the crate's version, and a workspace has version

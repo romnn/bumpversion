@@ -273,6 +273,11 @@ where
     /// An `additional_files` entry could not be resolved.
     #[error("failed to resolve additional_files")]
     AdditionalFiles(#[source] crate::files::GlobError),
+    /// The release files cannot be staged, for example because one is not tracked.
+    ///
+    /// No version was written yet.
+    #[error("the release files cannot be staged")]
+    CheckAdd(#[source] VCS::Error),
     /// Staging the release files failed.
     ///
     /// The version changes are still in the working tree.
@@ -369,6 +374,18 @@ where
         files::files_to_modify(&self.config, self.file_map.clone()).collect()
     }
 
+    /// The files that hold the version: the configured files and the config file.
+    ///
+    /// They are insertion-ordered, because the verbose report lists them in this order and must
+    /// not differ between identical runs.
+    fn version_files<'a>(&'a self, configured_files: &'a FileMap) -> IndexSet<&'a Path> {
+        configured_files
+            .keys()
+            .map(PathBuf::as_path)
+            .chain(self.config_file.iter().map(config::ConfigFile::path))
+            .collect()
+    }
+
     fn additional_files(&self) -> Result<Vec<PathBuf>, BumpError<VCS>> {
         let entries = self
             .config
@@ -432,6 +449,14 @@ where
         .collect();
 
         let configured_files = Arc::new(configured_files);
+
+        // Checked before the first write, so that staging cannot stop the bump halfway.
+        if self.config.global.commit && !self.config.global.dry_run {
+            self.repo
+                .check_add(self.version_files(&configured_files))
+                .await
+                .map_err(BumpError::CheckAdd)?;
+        }
 
         let modifications = apply_modifications(
             &configured_files,
@@ -802,16 +827,7 @@ where
             .and_then(shlex::split)
             .unwrap_or_default();
 
-        // Insertion-ordered: the staged files are logged in this order, and a set
-        // whose iteration order varies between runs would make the verbose report
-        // differ from one identical invocation to the next.
-        let mut files_to_commit: IndexSet<&Path> =
-            configured_files.keys().map(PathBuf::as_path).collect();
-
-        if let Some(ref config_file) = self.config_file {
-            // add config file
-            files_to_commit.insert(config_file.path());
-        }
+        let files_to_commit = self.version_files(configured_files);
 
         // Listing a path in `additional_files` opts in to everything under it, so these are
         // staged apart from the version files, which only ever have their changes staged.
