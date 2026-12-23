@@ -2044,3 +2044,21 @@ fn test_new_version_file_that_cannot_be_staged_stops_the_bump() -> eyre::Result<
     }
     Ok(())
 }
+
+/// Every command reads the environment for `{$VAR}` placeholders, so a variable that is not valid
+/// UTF-8 must not crash it.
+#[cfg(unix)]
+#[test]
+fn test_environment_variable_that_is_not_utf8() -> eyre::Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let temp = armed_repo()?;
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(temp.path())
+        .env("LEGACY", OsStr::from_bytes(b"caf\xe9"))
+        .args(["show", "current_version"])
+        .assert()
+        .success()
+        .stdout("1.2.3\n");
+    Ok(())
+}
