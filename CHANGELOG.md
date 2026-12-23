@@ -18,4 +18,4 @@
 - **A hook with an apostrophe in a comment runs.** It used to be refused as an unclosed quote.
 - **A `commit_args` with an unclosed quote is an error.** It used to be ignored.
 - **When an absolute `filename` is a symlink, the file it leads to is part of the release commit.** Only the link was staged, so the commit left the change out.
-- **Breaking: An unknown section in an INI config is an error.** A misspelled one, such as `[bumpversion:path:VERSION]`, used to release without that file. In `setup.cfg`, only sections that start with `bumpversion:` are checked.
+- **Breaking: A misspelled bumpversion section in an INI config stops the bump.** One such as `[bumpversion:path:VERSION]` used to be ignored, so the release could go ahead without that file.

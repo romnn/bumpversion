@@ -59,7 +59,7 @@ pub enum ParseError {
         /// Source span of the offending value.
         span: Span,
     },
-    /// A section is none of those that bumpversion reads.
+    /// The name of a bumpversion section is misspelled.
     #[error("unknown config section `{name}`")]
     UnknownSection {
         /// The name of the section.
@@ -550,11 +550,12 @@ pub(crate) fn parse_file_config(
 impl config::Config {
     /// Parse bumpversion configuration from an INI value tree.
     ///
-    /// Sections of other tools are skipped if `allow_other_sections` is set.
+    /// The sections of other tools are skipped, with a warning unless `allow_other_sections` is set.
     ///
     /// # Errors
     ///
-    /// Returns [`ParseError`] if a section is unknown or contains an invalid configuration value.
+    /// Returns [`ParseError`] if the name of a bumpversion section is misspelled, or if the section
+    /// contains an invalid configuration value.
     pub fn from_ini_value(
         mut config: ini::Value,
         file_id: FileId,
@@ -582,7 +583,9 @@ impl config::Config {
             let Some(section) = config.section_mut(&section_name) else {
                 continue;
             };
-            let section_parts = section_name.split(':').map(str::trim).collect::<Vec<_>>();
+            // A path can contain a colon, such as `C:\VERSION`.
+            let section_parts = section_name.splitn(3, ':').map(str::trim);
+            let section_parts = section_parts.collect::<Vec<_>>();
 
             match section_parts[..] {
                 ["bumpversion"] => {
@@ -606,13 +609,24 @@ impl config::Config {
                     let config = parse_part_config(section)?;
                     out.components.insert(value.into(), config);
                 }
-                [name, ..] if name != "bumpversion" && allow_other_sections => continue,
-                // Skipping it would release without the file or the component that it names.
-                _ => {
+                // The kinds are bumpversion's own, so a different first part is a misspelled one.
+                ["bumpversion", ..] | [_, "file" | "glob" | "part", _] => {
                     return Err(ParseError::UnknownSection {
                         name: section_name.to_string(),
                         span: section.span().clone(),
                     });
+                }
+                _ => {
+                    if !allow_other_sections {
+                        let diagnostic = Diagnostic::warning()
+                            .with_message(format!("unexpected section `{section_name}`"))
+                            .with_labels(vec![
+                                Label::primary(file_id, section.span().clone())
+                                    .with_message("sections of other tools are ignored"),
+                            ]);
+                        diagnostics.push(diagnostic);
+                    }
+                    continue;
                 }
             }
             found = true;
@@ -778,34 +792,14 @@ mod tests {
         Vec<Diagnostic<usize>>,
     );
 
-    /// Parse `config` as a `.bumpversion.cfg` and print its diagnostics.
     fn parse_ini(
         config: &str,
         options: Options,
         printer: &BufferedPrinter,
     ) -> eyre::Result<ParseIniResult> {
+        let mut diagnostics = vec![];
         let file_id = printer.add_source_file("bumpversion.cfg".to_string(), config.to_string());
-        let mut diagnostics = vec![];
         let config = Config::from_ini(config, options, file_id, &mut diagnostics);
-        print_diagnostics(config, file_id, diagnostics, printer)
-    }
-
-    /// Parse `config` as a `setup.cfg`, which holds the sections of other tools as well, and print
-    /// its diagnostics.
-    fn parse_setup_cfg(config: &str, printer: &BufferedPrinter) -> eyre::Result<ParseIniResult> {
-        let file_id = printer.add_source_file("setup.cfg".to_string(), config.to_string());
-        let mut diagnostics = vec![];
-        let options = Options::default();
-        let config = Config::from_setup_cfg_ini(config, options, file_id, &mut diagnostics);
-        print_diagnostics(config, file_id, diagnostics, printer)
-    }
-
-    fn print_diagnostics(
-        config: Result<Option<Config>, super::ParseError>,
-        file_id: usize,
-        mut diagnostics: Vec<Diagnostic<usize>>,
-        printer: &BufferedPrinter,
-    ) -> eyre::Result<ParseIniResult> {
         if let Err(ref err) = config {
             diagnostics.extend(err.to_diagnostics(file_id));
         }
@@ -926,7 +920,12 @@ mod tests {
             select = B,C,E,F,W,T4
         "#};
 
-        let config = parse_setup_cfg(setup_cfg_ini, &BufferedPrinter::default())?.0?;
+        let config = parse_ini(
+            setup_cfg_ini,
+            Options::default(),
+            &BufferedPrinter::default(),
+        )?
+        .0?;
 
         let expected = Config {
             global: GlobalConfig {
@@ -1070,7 +1069,12 @@ mod tests {
                 gamma
         "};
 
-        let config = parse_setup_cfg(bumpversion_cfg, &BufferedPrinter::default())?.0?;
+        let config = parse_ini(
+            bumpversion_cfg,
+            Options::default(),
+            &BufferedPrinter::default(),
+        )?
+        .0?;
         let expected = Config {
             global: GlobalConfig {
                 commit: Some(true),

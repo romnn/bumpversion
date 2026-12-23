@@ -2591,42 +2591,79 @@ fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A section that bumpversion does not know can be a misspelled one, so it stops the bump.
-/// The sections of other tools in `setup.cfg` do not.
+/// A misspelled section stops the bump before it changes anything, in any INI file.
+/// The error points at the section.
 #[test]
-fn test_unknown_ini_section_stops_the_bump() -> eyre::Result<()> {
-    for (config_file, section, is_known) in [
-        (".bumpversion.cfg", "bumpversion:path:VERSION", false),
-        (".bumpversion.cfg", "bumpverison:file:VERSION", false),
-        (".bumpversion.cfg", "bumpversion:VERSION", false),
-        (".bumpversion.cfg", "bumpversion:file:VERSION", true),
-        ("setup.cfg", "bumpversion:path:VERSION", false),
-        ("setup.cfg", "flake8", true),
-        ("setup.cfg", "bumpversion_plugin", true),
-    ] {
-        let config = formatdoc! {"
-            [bumpversion]
-            current_version = 1.2.3
+fn test_misspelled_ini_section_stops_the_bump() -> eyre::Result<()> {
+    for config_file in [".bumpversion.cfg", "setup.cfg"] {
+        for section in [
+            "bumpversion:path:OTHER",
+            "bumpverison:file:OTHER",
+            "bumpversion:OTHER",
+        ] {
+            let temp = ini_repo(config_file, section)?;
+            let dir = temp.path();
+            let head = git_stdout(dir, &["rev-parse", "HEAD"])?;
 
-            [{section}]
-        "};
-        let temp = repo_with(config_file, &config)?;
-        let dir = temp.path();
-        fs::write(dir.join("VERSION"), "1.2.3\n")?;
-        git_commit_all(dir)?;
-
-        let assert = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-            .current_dir(dir)
-            .arg("patch")
-            .assert();
-        if is_known {
-            assert.success();
-        } else {
-            assert.code(1).stderr(predicate::str::contains(format!(
-                "unknown config section `{section}`"
-            )));
-            assert_eq!(fs::read_to_string(dir.join(config_file))?, config);
+            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                .current_dir(dir)
+                .args(["--color", "never", "patch"])
+                .assert()
+                .code(1)
+                .stderr(predicate::str::contains(format!("{config_file}:8:2")))
+                .stderr(predicate::str::contains(format!(
+                    "unknown config section `{section}`"
+                )));
+            assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+            assert_eq!(git_stdout(dir, &["rev-parse", "HEAD"])?, head);
+            assert_eq!(git_stdout(dir, &["tag"])?, "");
         }
     }
     Ok(())
+}
+
+/// The sections of other tools do not stop the bump, and a known section takes effect.
+#[test]
+fn test_other_ini_sections_do_not_stop_the_bump() -> eyre::Result<()> {
+    for config_file in [".bumpversion.cfg", "setup.cfg"] {
+        for (section, other) in [
+            ("bumpversion:file:OTHER", "1.2.4"),
+            ("options.packages.find", "1.2.3"),
+            ("tool:pytest", "1.2.3"),
+            ("DEFAULT", "1.2.3"),
+        ] {
+            let temp = ini_repo(config_file, section)?;
+            let dir = temp.path();
+
+            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                .current_dir(dir)
+                .arg("patch")
+                .assert()
+                .success();
+            assert_eq!(git_stdout(dir, &["show", "v1.2.4:VERSION"])?, "1.2.4");
+            assert_eq!(git_stdout(dir, &["show", "v1.2.4:OTHER"])?, other);
+        }
+    }
+    Ok(())
+}
+
+/// A repository at `1.2.3` that releases `VERSION`, with `section` in its INI config as well.
+fn ini_repo(config_file: &str, section: &str) -> eyre::Result<tempfile::TempDir> {
+    let temp = repo_with(
+        config_file,
+        &formatdoc! {"
+            [bumpversion]
+            current_version = 1.2.3
+            commit = True
+            tag = True
+
+            [bumpversion:file:VERSION]
+
+            [{section}]
+        "},
+    )?;
+    fs::write(temp.path().join("VERSION"), "1.2.3\n")?;
+    fs::write(temp.path().join("OTHER"), "1.2.3\n")?;
+    git_commit_all(temp.path())?;
+    Ok(temp)
 }

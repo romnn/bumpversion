@@ -134,8 +134,8 @@ The differences from TOML:
 - Each file entry is its own section, named `[bumpversion:file:<path>]`.
 - A glob entry is `[bumpversion:glob:<pattern>]`, and a component entry is
   `[bumpversion:part:<name>]`.
-- An unknown or misspelled section, such as `[bumpversion:path:VERSION]`, is an error. In `setup.cfg`,
-  the sections of other tools are skipped.
+- A misspelled section, such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`, is an
+  error. The sections of other tools are skipped.
 - Values are not quoted. Booleans accept `True` and `False` as well as `true` and `false`.
 - A list is written one item per line, indented, or comma-separated on one line.
 - A line that is indented farther than the option above it continues the value, also when it is in
