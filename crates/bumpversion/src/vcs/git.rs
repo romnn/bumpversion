@@ -2,7 +2,7 @@
 //!
 //! Implements the `VersionControlSystem` trait using git commands.
 use crate::{
-    command::run_command,
+    command::{run_command, run_command_raw},
     f_string::{PythonFormatString, Value},
     vcs::{RevisionInfo, TagAndRevision, TagInfo, VersionControlSystem},
 };
@@ -25,10 +25,10 @@ pub enum Error {
     #[error(transparent)]
     CommandFailed(#[from] crate::command::Error),
 
-    /// The root of the working tree could not be resolved.
-    #[error("could not resolve the repository root {}", path.display())]
-    ResolveRoot {
-        /// The root as git reports it.
+    /// The symlinks in a path could not be resolved.
+    #[error("could not resolve {}", path.display())]
+    Resolve {
+        /// The path that was to be resolved.
         path: PathBuf,
         /// Underlying I/O error.
         #[source]
@@ -171,26 +171,45 @@ pub static BRANCH_NAME_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
+/// Resolves the symlinks in `path`.
+fn resolve(path: &Path) -> Result<PathBuf, Error> {
+    path.canonicalize().map_err(|source| Error::Resolve {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
 impl GitRepository {
-    /// Whether the canonical path `file` is below the root of the working tree.
+    /// Whether `file` is below the root of the working tree.
+    ///
+    /// Git names the root, and the operating system resolves the symlinks in both paths.
+    /// They are then spelled the same way, in whatever form `file` is given and git prints.
+    ///
+    /// This says where the file is, not whether git tracks it: a file in a submodule is below the
+    /// root as well.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::CommandFailed`] if git cannot be run or this is not a repository, and
-    /// [`Error::ResolveRoot`] if the root it reports cannot be resolved.
+    /// Returns [`Error::CommandFailed`] if git cannot be run or has no working tree here,
+    /// [`Error::Resolve`] if one of the two paths cannot be resolved, and [`Error::Utf8`] if git
+    /// prints a root that the platform cannot take as a path.
     pub async fn contains(&self, file: &Path) -> Result<bool, Error> {
+        // Relative to the directory, the root is `../../` or the like, which reads the same
+        // however git spells paths on the platform.
         let mut cmd = Command::new("git");
-        cmd.args(["rev-parse", "--show-cdup"])
+        cmd.args(["rev-parse", "--path-format=relative", "--show-toplevel"])
             .current_dir(&self.path);
-        let output = run_command(&mut cmd).await?;
-        // The way up to the root, such as `../../`.
-        // It is an absolute path if `GIT_WORK_TREE` names a tree that the directory is not in.
-        let to_root = output.stdout.trim_end_matches(['\r', '\n']);
-        let root = self.path.join(to_root);
-        let root = root
-            .canonicalize()
-            .map_err(|source| Error::ResolveRoot { path: root, source })?;
-        Ok(file.starts_with(root))
+        let output = run_command_raw(&mut cmd).await?;
+        let line = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+        // The line names a directory only if `GIT_WORK_TREE` or `core.worktree` puts the tree
+        // somewhere else.
+        // Such a name is any bytes on Unix, and UTF-8 elsewhere.
+        let to_root = cfg_select! {
+            unix => { <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(line) }
+            _ => { std::str::from_utf8(line)? }
+        };
+        let root = resolve(&self.path.join(to_root))?;
+        Ok(resolve(file)?.starts_with(root))
     }
 
     /// Returns a dictionary containing revision information.

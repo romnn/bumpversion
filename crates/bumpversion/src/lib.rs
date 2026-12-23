@@ -152,7 +152,8 @@ fn parse_config(
 ///
 /// # Errors
 ///
-/// Returns [`config::Error`] if a discovered configuration file cannot be read or parsed.
+/// Returns [`config::Error`] if a discovered configuration file cannot be resolved, read or
+/// parsed.
 pub async fn find_config<W>(
     dir: &Path,
     config_file: Option<&Path>,
@@ -173,9 +174,11 @@ where
             if !config_file.path.is_file() {
                 return Ok(None);
             }
-            let Ok(path) = config_file.path.canonicalize() else {
-                return Ok(None);
-            };
+            let path = config_file
+                .path
+                .canonicalize()
+                .map_err(|source| IoError::new(source, &config_file.path))
+                .map_err(config::Error::from)?;
             let config_file = config::ConfigFile {
                 path,
                 ..config_file
