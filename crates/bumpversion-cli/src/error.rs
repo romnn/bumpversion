@@ -108,8 +108,7 @@ impl Error {
             Self::Bump(
                 BumpError::SetupHook(hook)
                 | BumpError::PreCommitHook(hook)
-                | BumpError::PostCommitHook(hook)
-                | BumpError::ParseHook(hook),
+                | BumpError::PostCommitHook(hook),
             ) => Some(hook),
             Self::Bump(
                 BumpError::CheckTracked(git)

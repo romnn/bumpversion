@@ -135,25 +135,6 @@ where
     VCS: crate::vcs::VersionControlSystem,
     L: crate::logging::Log,
 {
-    /// Check the syntax of the hooks that run after the files have been rewritten.
-    ///
-    /// # Errors
-    /// Returns the error of the shell for the first hook that it cannot parse.
-    pub(crate) async fn check_commit_hooks(&self) -> Result<(), CommandError> {
-        let global = &self.config.global;
-        for script in global
-            .pre_commit_hooks
-            .iter()
-            .chain(&global.post_commit_hooks)
-        {
-            let mut cmd = Command::new("sh");
-            // `-n` reads the script without running it.
-            cmd.args(["-n", "-c", script]).current_dir(self.repo.path());
-            command::run_command(&mut cmd).await?;
-        }
-        Ok(())
-    }
-
     /// Run the setup hooks
     ///
     /// # Errors

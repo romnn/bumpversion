@@ -2143,43 +2143,26 @@ fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
     Ok(())
 }
 
-/// The shell checks the hooks that follow the rewrite before it, and only in a real run.
+/// A hook runs as the shell reads it, so an apostrophe in a comment is no open quote.
 #[test]
-fn test_hook_that_cannot_be_parsed_stops_the_bump_before_it_writes() -> eyre::Result<()> {
-    for (hook, is_valid) in [
-        ("echo 'released", false),
-        (r#"echo "$(echo 'released)""#, false),
-        ("true # it's released", true),
-    ] {
-        let temp = repo_with(
-            ".bumpversion.toml",
-            &formatdoc! {r#"
-                [tool.bumpversion]
-                current_version = "1.2.3"
-                commit = true
-                post_commit_hooks = ['''{hook}''']
-            "#},
-        )?;
-        let dir = temp.path();
-        git_commit_all(dir)?;
+fn test_hook_with_an_apostrophe_in_a_comment_runs() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            setup_hooks = ["echo ok > ran.txt;# it's done"]
+        "#},
+    )?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
 
-        let bump = |args: &[&str]| {
-            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-                .current_dir(dir)
-                .args(args)
-                .assert()
-        };
-        bump(&["--dry-run", "patch"]).success();
-        if is_valid {
-            bump(&["patch"]).success();
-        } else {
-            bump(&["patch"])
-                .code(1)
-                .stderr(predicate::str::contains("could not parse a hook"));
-            assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
-            assert_eq!(git_stdout(dir, &["log", "--format=%s"])?, "initial commit");
-        }
-    }
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+    assert_eq!(fs::read_to_string(dir.join("ran.txt"))?, "ok\n");
     Ok(())
 }
 

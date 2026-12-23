@@ -264,9 +264,6 @@ where
     /// A template could not be rendered.
     #[error(transparent)]
     Format(#[from] f_string::FormatError),
-    /// The shell cannot parse a hook.
-    #[error("could not parse a hook")]
-    ParseHook(#[source] command::Error),
     /// The tag name could not be checked.
     #[error("failed to check the tag name")]
     CheckTagName(#[source] VCS::Error),
@@ -419,12 +416,6 @@ where
         let global = &self.config.global;
         files::check_additional_files(self.additional_entries(), self.repo.path())
             .map_err(BumpError::AdditionalFiles)?;
-        // A dry run does not need a shell.
-        if !global.dry_run {
-            self.check_commit_hooks()
-                .await
-                .map_err(BumpError::ParseHook)?;
-        }
 
         let commit = if global.commit {
             let commit_args = global.commit_args.as_deref().unwrap_or_default();

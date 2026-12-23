@@ -14,5 +14,6 @@
 - **A new file that is named in both `[[files]]` and `additional_files` is committed.** The bump used to refuse it.
 - **An environment variable that is not valid UTF-8 no longer crashes every command.**
 - **An invalid date format in a template and output that cannot be printed are reported as errors.** They used to panic or to be ignored. A bump finishes before it reports that its output is incomplete.
-- **More mistakes in the config stop the bump before it rewrites a file.** These are a template that cannot be rendered, a hook that the shell cannot parse, an invalid pattern in `additional_files` and a `tag_name` that is not a valid tag.
+- **More mistakes in the config stop the bump before it rewrites a file.** These are a template that cannot be rendered, an invalid pattern in `additional_files` and a `tag_name` that git does not allow in a tag.
+- **A hook with an apostrophe in a comment runs.** It used to be refused as an unclosed quote.
 - **A `commit_args` with an unclosed quote is an error.** It used to be ignored.
