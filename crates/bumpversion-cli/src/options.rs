@@ -372,12 +372,29 @@ pub struct Options {
     pub args: Vec<String>,
 }
 
+/// Print the help, the version or the usage error that `clap` stopped at, and exit.
+fn exit(message: &clap::Error) -> ! {
+    let code = match message.print() {
+        Ok(()) => message.exit_code(),
+        Err(err) => {
+            crate::common::print_error(format_args!(
+                "{}",
+                crate::error::render(&crate::error::Error::Output(err))
+            ));
+            1
+        }
+    };
+    std::process::exit(code)
+}
+
 /// Parse `args`, or print the usage error and exit.
 ///
 /// Every `--x` and `--no-x` pair is resolved into the field of `--x`.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Options {
-    let matches = Options::command().get_matches_from(args);
-    let mut options = Options::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
+    let matches = Options::command()
+        .try_get_matches_from(args)
+        .unwrap_or_else(|err| exit(&err));
+    let mut options = Options::from_arg_matches(&matches).unwrap_or_else(|err| exit(&err));
 
     // clap reports a flag that is not given as `Some(false)`, so ask where each value comes from.
     let is_from = |id: &str, source| matches.value_source(id) == Some(source);

@@ -38,7 +38,7 @@
 //! let file_map = bumpversion::files::resolve_files_from_config(
 //!   &mut config,
 //!   &components,
-//!   Some(repo.path()),
+//!   repo.path(),
 //! )?;
 //!
 //! let TagAndRevision { tag, revision } = repo.latest_tag_and_revision(
@@ -82,12 +82,11 @@ use crate::{
 };
 use colored::{Color, Colorize};
 use files::IoError;
-use futures::stream::{StreamExt, TryStreamExt};
+use futures::stream::StreamExt;
 use indexmap::{IndexMap, IndexSet};
 use logging::{LogExt, Verbosity};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 /// Specifies which version bump to perform.
 ///
@@ -171,22 +170,17 @@ where
 
     let config_files = futures::stream::iter(config_files)
         .then(|config_file| async move {
-            if !config_file.path.is_file() {
-                return Ok(None);
-            }
-            let path = config_file
-                .path
-                .canonicalize()
-                .map_err(|source| IoError::new(source, &config_file.path))
-                .map_err(config::Error::from)?;
+            let path = match config_file.path.canonicalize() {
+                Ok(path) if path.is_file() => path,
+                Ok(_) => return Ok(None),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(source) => return Err(IoError::new(source, &config_file.path).into()),
+            };
             let config_file = config::ConfigFile {
                 path,
                 ..config_file
             };
-            let config = tokio::fs::read_to_string(&config_file.path)
-                .await
-                .map_err(|source| IoError::new(source, &config_file.path))
-                .map_err(config::Error::from)?;
+            let config = files::read(&config_file.path).await?;
 
             let file_id = printer.add_source_file(&config_file.path, config.clone());
 
@@ -303,11 +297,11 @@ where
 /// They are rendered before the first write, so a template that cannot be rendered does not stop
 /// the bump halfway.
 #[derive(Debug)]
-pub struct Release {
+struct Release {
     /// The commit, unless the config disables it.
-    pub commit: Option<ReleaseCommit>,
+    commit: Option<ReleaseCommit>,
     /// The tag, unless the config disables it.
-    pub tag: Option<ReleaseTag>,
+    tag: Option<ReleaseTag>,
 }
 
 impl Release {
@@ -318,20 +312,20 @@ impl Release {
 
 /// The commit of a [`Release`].
 #[derive(Debug)]
-pub struct ReleaseCommit {
+struct ReleaseCommit {
     /// The commit message.
-    pub message: String,
+    message: String,
     /// The arguments for `git commit` besides the message.
-    pub args: Vec<String>,
+    args: Vec<String>,
 }
 
 /// The tag of a [`Release`].
 #[derive(Debug)]
-pub struct ReleaseTag {
+struct ReleaseTag {
     /// The name of the tag.
-    pub name: String,
+    name: String,
     /// The message of the tag.
-    pub message: String,
+    message: String,
 }
 
 /// Manager for performing version bumps in a repository.
@@ -354,53 +348,6 @@ pub struct BumpVersion<VCS, L> {
     pub components: config::version::VersionComponentConfigs,
     /// The configuration file to rewrite and commit, if it belongs to the repository.
     pub config_file: Option<config::ConfigFile>,
-}
-
-/// Work out the version modifications of all configured files, without writing them.
-///
-/// Returns a list of file paths paired with their modifications (or `None` for a file that may be
-/// missing and is).
-///
-/// # Errors
-///
-/// Returns [`BumpError`] if a configured file cannot be read, or its replacement cannot
-/// be rendered.
-pub async fn file_modifications<'a, VCS, S>(
-    configured_files: &'a IndexMap<PathBuf, Vec<config::change::FileChange>>,
-    current_version: &version::Version,
-    new_version: &version::Version,
-    ctx_with_new_version: &HashMap<String, String, S>,
-) -> Result<Vec<(&'a PathBuf, Option<files::Modification>)>, BumpError<VCS>>
-where
-    VCS: VersionControlSystem,
-    S: std::hash::BuildHasher + Clone,
-{
-    let mut modifications: Vec<(&PathBuf, Option<files::Modification>)> =
-        futures::stream::iter(configured_files.iter())
-            .map(|file| async move { file })
-            .buffer_unordered(8)
-            .then(|(path, change)| {
-                let current_version = current_version.clone();
-                let new_version = new_version.clone();
-                let ctx_with_new_version = ctx_with_new_version.clone();
-                async move {
-                    debug_assert!(path.is_absolute());
-                    let modification = files::replace_version_in_file(
-                        path,
-                        change,
-                        &current_version,
-                        &new_version,
-                        &ctx_with_new_version,
-                    )
-                    .await?;
-                    Ok::<_, BumpError<VCS>>((path, modification))
-                }
-            })
-            .try_collect()
-            .await?;
-
-    modifications.sort_by_key(|(path, _)| (*path).clone());
-    Ok(modifications)
 }
 
 impl<VCS, L> BumpVersion<VCS, L>
@@ -521,8 +468,6 @@ where
         )
         .collect();
 
-        let configured_files = Arc::new(configured_files);
-
         // Hooks see the name of the tag this bump is about to create rather than the one already
         // in the repository.
         let release = self.release(&ctx_with_new_version)?;
@@ -533,35 +478,20 @@ where
                 .map_err(BumpError::CheckTracked)?;
         }
 
-        let mut modifications = file_modifications(
-            &configured_files,
-            &current_version,
-            &new_version,
-            &ctx_with_new_version,
-        )
-        .await?;
-        if let Some(config_file) = &self.config_file {
-            // `[[files]]` can list the config file too, and its change comes first.
-            let listed = modifications
-                .iter()
-                .find(|(path, _)| **path == config_file.path)
-                .and_then(|(_, modification)| modification.as_ref());
-            let before = match listed {
-                Some(modification) => modification.after.clone(),
-                None => files::read(&config_file.path)
-                    .await
-                    .map_err(files::ReplaceVersionError::from)?,
-            };
-            let modification =
-                self.config_file_modification(config_file, before, &ctx_with_new_version)?;
-            modifications.push((&config_file.path, modification));
-        }
+        let modifications = self
+            .modifications(
+                &configured_files,
+                &current_version,
+                &new_version,
+                &ctx_with_new_version,
+            )
+            .await?;
 
-        // Everything that can be wrong with the settings has come up by now, so an error from here
-        // on is a failed write, hook or git command.
         if !self.config.global.dry_run {
             for (path, modification) in &modifications {
-                if let Some(modification) = modification {
+                if let Some(modification) = modification
+                    && modification.before != modification.after
+                {
                     files::write(path, &modification.after)
                         .await
                         .map_err(files::ReplaceVersionError::from)?;
@@ -795,6 +725,54 @@ where
         Ok(())
     }
 
+    /// Work out the changes to the configured files and the config file, without writing them.
+    ///
+    /// Every file is listed once: the configured files by path, then the config file unless it is
+    /// one of them.
+    /// A file that may be missing and is has no modification.
+    async fn modifications<'a>(
+        &'a self,
+        configured_files: &'a FileMap,
+        current_version: &version::Version,
+        new_version: &version::Version,
+        ctx: &HashMap<String, String>,
+    ) -> Result<Vec<(&'a Path, Option<files::Modification>)>, files::ReplaceVersionError> {
+        let mut modifications = Vec::with_capacity(configured_files.len() + 1);
+        for (path, changes) in configured_files {
+            debug_assert!(path.is_absolute());
+            let modification =
+                files::replace_version_in_file(path, changes, current_version, new_version, ctx)
+                    .await?;
+            modifications.push((path.as_path(), modification));
+        }
+        modifications.sort_by_key(|(path, _)| *path);
+
+        if let Some(config_file) = &self.config_file {
+            let path = config_file.path.as_path();
+            let listed = modifications
+                .iter_mut()
+                .find(|(listed, _)| *listed == path)
+                .and_then(|(_, modification)| modification.as_mut());
+            if let Some(listed) = listed {
+                // `[[files]]` names the config file too, so its `current_version` is replaced on
+                // top of that change.
+                let before = listed.after.clone();
+                if let Some(modification) =
+                    self.config_file_modification(config_file, before, ctx)?
+                {
+                    listed.after = modification.after;
+                    listed.replacements.extend(modification.replacements);
+                }
+            } else {
+                let before = files::read(path).await?;
+                let modification = self.config_file_modification(config_file, before, ctx)?;
+                modifications.push((path, modification));
+            }
+        }
+
+        Ok(modifications)
+    }
+
     /// Work out the new content of the bumpversion configuration file, without writing it.
     ///
     /// `before` is the content that the `current_version` is replaced in.
@@ -856,7 +834,7 @@ where
     /// # Errors
     /// Returns [`BumpError::Add`], [`BumpError::Commit`], or [`BumpError::Tag`] for the VCS step
     /// that failed, so a caller can tell whether the changes are still uncommitted.
-    pub async fn commit_changes(
+    async fn commit_changes(
         &self,
         configured_files: &IndexMap<PathBuf, Vec<config::change::FileChange>>,
         additional_files: &[impl AsRef<Path>],
@@ -916,7 +894,7 @@ where
                     ),
                 ];
                 self.repo
-                    .commit(commit.message.as_str(), commit.args.clone(), env)
+                    .commit(commit.message.as_str(), &commit.args, env)
                     .await
                     .map_err(BumpError::Commit)?;
             }

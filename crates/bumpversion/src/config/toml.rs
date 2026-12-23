@@ -96,18 +96,10 @@ where
     // parse the document
     let mut document = before.parse::<toml_edit::DocumentMut>()?;
 
-    // let search = &config::defaults::PARSE_VERSION_REGEX; // TODO: change
-    // let replacement = "<new-version>";
-
-    // let default_search_pattern: &super::regex::RegexTemplate = &super::defaults::SEARCH;
     let search_pattern = &config.global.search;
-    // .as_ref()
-    // .unwrap_or(default_search_pattern);
     let search_regex = search_pattern.format(ctx, true)?;
 
     let replace_pattern = &config.global.replace;
-    // .as_deref()
-    // .unwrap_or(&super::defaults::REPLACE);
 
     let replacement = PythonFormatString::parse(replace_pattern)?;
     let replacement = replacement.format(ctx, true)?;

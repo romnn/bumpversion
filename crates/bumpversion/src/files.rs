@@ -254,28 +254,18 @@ where
     V: AsRef<str> + std::fmt::Debug,
     S: std::hash::BuildHasher,
 {
-    if !path.is_file() {
-        if changes.iter().all(|change| change.ignore_missing_file) {
+    let before = match tokio::fs::read_to_string(path).await {
+        Ok(before) => before,
+        Err(err)
+            if err.kind() == std::io::ErrorKind::NotFound
+                && changes.iter().all(|change| change.ignore_missing_file) =>
+        {
             tracing::info!(?path, "file not found");
             return Ok(None);
         }
-        let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "not found");
-        return Err(IoError::new(not_found, path).into());
-    }
-
-    let before = read(path).await?;
+        Err(source) => return Err(IoError::new(source, path).into()),
+    };
     let modification = replace_version(before, changes, current_version, new_version, ctx)?;
-
-    if modification.before == modification.after {
-        // tracing::warn!(?path, "no change after version replacement");
-        // TODO(roman): can we also not do this?
-        // && current_version.original {
-        // og_context = deepcopy(context)
-        // og_context["current_version"] = current_version.original
-        // search_for_og, _ = self.file_change.get_search_pattern(og_context)
-        // file_content_after = search_for_og.sub(replace_with, file_content_before)
-        // return Ok(());
-    }
 
     Ok(Some(modification))
 }
@@ -467,7 +457,7 @@ pub type FileMap = IndexMap<PathBuf, Vec<FileChange>>;
 pub fn resolve_files_from_config(
     config: &mut config::FinalizedConfig,
     parts: &VersionComponentConfigs,
-    base_dir: Option<&Path>,
+    base_dir: &Path,
 ) -> Result<FileMap, Error> {
     let files = config.files.drain(..);
     let new_files: Vec<_> = files
@@ -485,14 +475,18 @@ pub fn resolve_files_from_config(
             Ok(new_files
                 .into_iter()
                 .map(|file| {
-                    if file.is_absolute() {
-                        Ok(file)
-                    } else if let Some(base_dir) = base_dir {
-                        let file = base_dir.join(&file);
-                        file.canonicalize()
-                            .map_err(|source| IoError::new(source, file))
-                    } else {
-                        Ok(file)
+                    let path = base_dir.join(&file);
+                    // One spelling per file, so the changes for a symlink and for its target are
+                    // made to the same content.
+                    match path.canonicalize() {
+                        Ok(path) => Ok(path),
+                        // `ignore_missing_files` lets an absolute path name a missing file.
+                        Err(err)
+                            if file.is_absolute() && err.kind() == std::io::ErrorKind::NotFound =>
+                        {
+                            Ok(path)
+                        }
+                        Err(source) => Err(IoError::new(source, path)),
                     }
                 })
                 .map(move |file| file.map(|file| (file, file_change.clone()))))

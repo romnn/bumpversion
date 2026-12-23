@@ -669,16 +669,6 @@ impl config::Config {
     }
 }
 
-/// Update the `current_version` key in the configuration file.
-///
-/// Instead of parsing and re-writing the config file with new information,
-/// it will use a regular expression to just replace the `current_version` value.
-/// The idea is it will avoid unintentional changes (like formatting) to the
-/// config file.
-///
-/// # Errors
-///
-/// Returns [`IoError`] if the configuration file cannot be read or updated.
 /// The section name holding the global configuration in both INI layouts.
 const GLOBAL_SECTION: &str = "bumpversion";
 

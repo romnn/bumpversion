@@ -2065,26 +2065,31 @@ fn test_environment_variable_that_is_not_utf8() -> eyre::Result<()> {
 
 /// A setting that cannot be used stops the bump before it writes any file, in a dry run too.
 #[test]
-fn test_invalid_release_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
+fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
+    let version_file = r#"files = [{ filename = "VERSION" }]"#;
     for (settings, error) in [
         (
-            r#"message = "release {now:%Q}""#,
+            formatdoc! {r#"
+                message = "release {{now:%Q}}"
+                {version_file}"#},
             r#"invalid date format in "now:%Q""#,
         ),
-        (r#"message = "{unknown}""#, r#"missing argument "unknown""#),
         (
-            r#"tag_message = "{unknown}""#,
+            formatdoc! {r#"
+                tag_message = "{{unknown}}"
+                {version_file}"#},
             r#"missing argument "unknown""#,
         ),
         (
-            r#"commit_args = "--trailer 'Reviewed""#,
+            formatdoc! {r#"
+                commit_args = "--trailer 'Reviewed"
+                {version_file}"#},
             "commit_args has an unclosed quote",
         ),
+        // The second file fails, after the first one was read without a problem.
         (
-            indoc! {r#"
-                [[tool.bumpversion.files]]
-                filename = "OTHER"
-                replace = "{unknown}""#},
+            r#"files = [{ filename = "VERSION" }, { filename = "OTHER", replace = "{unknown}" }]"#
+                .to_string(),
             r#"missing argument "unknown""#,
         ),
     ] {
@@ -2096,15 +2101,13 @@ fn test_invalid_release_settings_stop_the_bump_before_it_writes() -> eyre::Resul
                 commit = true
                 tag = true
                 {settings}
-
-                [[tool.bumpversion.files]]
-                filename = "VERSION"
             "#},
         )?;
         let dir = temp.path();
         fs::write(dir.join("VERSION"), "1.2.3\n")?;
         fs::write(dir.join("OTHER"), "1.2.3\n")?;
         git_commit_all(dir)?;
+        let head = git_stdout(dir, &["rev-parse", "HEAD"])?;
 
         for args in [vec!["patch"], vec!["--dry-run", "patch"]] {
             Command::new(env!("CARGO_BIN_EXE_bumpversion"))
@@ -2114,8 +2117,55 @@ fn test_invalid_release_settings_stop_the_bump_before_it_writes() -> eyre::Resul
                 .code(1)
                 .stderr(predicate::str::contains(error));
             assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+            assert_eq!(git_stdout(dir, &["rev-parse", "HEAD"])?, head);
+            assert_eq!(git_stdout(dir, &["tag"])?, "");
         }
     }
+    Ok(())
+}
+
+/// The changes for a file and for a symlink to it add up, also when it is the config file.
+#[cfg(unix)]
+#[test]
+fn test_changes_to_a_file_and_its_symlink_add_up() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let link = dir.join("link.toml");
+    std::os::unix::fs::symlink("pyproject.toml", &link)?;
+    fs::write(
+        dir.join("pyproject.toml"),
+        formatdoc! {r#"
+            [project]
+            version = "1.2.3"
+            release = "v1.2.3"
+
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+
+            [[tool.bumpversion.files]]
+            filename = "{link}"
+            search = "\nversion = \"{{current_version}}\""
+            replace = "\nversion = \"{{new_version}}\""
+
+            [[tool.bumpversion.files]]
+            filename = "pyproject.toml"
+            search = "v{{current_version}}"
+            replace = "v{{new_version}}"
+        "#, link = link.display()},
+    )?;
+    git_init(dir)?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+
+    let committed = git_stdout(dir, &["show", "HEAD:pyproject.toml"])?;
+    assert_eq!(committed.matches("1.2.4").count(), 3, "{committed}");
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
     Ok(())
 }
 
@@ -2128,7 +2178,12 @@ fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
     git_commit_all(dir)?;
     let full = || fs::OpenOptions::new().write(true).open("/dev/full");
 
-    for args in [vec!["show", "current_version"], vec!["-v", "patch"]] {
+    for args in [
+        vec!["--help"],
+        vec!["--version"],
+        vec!["show", "current_version"],
+        vec!["-v", "patch"],
+    ] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_bumpversion"))
             .current_dir(dir)
             .args(&args)
@@ -2141,7 +2196,7 @@ fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
             "{args:?}: {stderr}"
         );
     }
-    assert_eq!(git_stdout(dir, &["show", "HEAD:VERSION"])?, "1.2.4");
+    assert_eq!(git_stdout(dir, &["show", "v1.2.4:VERSION"])?, "1.2.4");
     assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
 
     // The exit code still reports an error that cannot be printed either.
