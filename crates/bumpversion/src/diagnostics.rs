@@ -1,8 +1,5 @@
 //! Diagnostics utilities for reporting and emitting parsing errors with source spans.
-use codespan_reporting::{
-    diagnostic::{Diagnostic, Severity},
-    files, term,
-};
+use codespan_reporting::{diagnostic::Diagnostic, files, term};
 use parking_lot::{Mutex, RwLock};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -25,31 +22,6 @@ pub enum Error {
 pub trait ToDiagnostics {
     /// Generate diagnostics for this item, tagged with `file_id`.
     fn to_diagnostics<F: Copy + PartialEq>(&self, file_id: F) -> Vec<Diagnostic<F>>;
-}
-
-/// Extension methods for `Diagnostic` to simplify severity checks.
-pub trait DiagnosticExt {
-    /// Returns `true` if the diagnostic severity is error or bug.
-    fn is_error(&self) -> bool;
-    /// Returns an error-level or warning-level diagnostic builder depending on `strict`.
-    fn warning_or_error(strict: bool) -> Self;
-}
-
-impl<F> DiagnosticExt for Diagnostic<F> {
-    fn is_error(&self) -> bool {
-        match self.severity {
-            Severity::Bug | Severity::Error => true,
-            Severity::Warning | Severity::Note | Severity::Help => false,
-        }
-    }
-
-    fn warning_or_error(strict: bool) -> Self {
-        if strict {
-            Self::error()
-        } else {
-            Self::warning()
-        }
-    }
 }
 
 /// Associates a value with its source span for error reporting.

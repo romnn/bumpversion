@@ -1,6 +1,6 @@
 # 1. Read bump-my-version's configuration files unchanged, so bumpversion is a drop-in replacement
 
-**Status:** accepted · **Date:** 2026-12-01
+**Status:** superseded by [ADR 5](0005-read-bump-my-version-configuration-but-stop-at-an-unknown-section.md) · **Date:** 2026-12-01
 
 ## Context
 
