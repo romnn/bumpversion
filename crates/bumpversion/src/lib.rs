@@ -386,6 +386,27 @@ where
             .collect()
     }
 
+    /// Fail if git does not know a version file, because staging it would stop the bump halfway.
+    ///
+    /// A version file has to be tracked.
+    /// If a plain `additional_files` entry names it, it can also be new, unless git ignores it.
+    async fn check_version_files(&self, configured_files: &FileMap) -> Result<(), VCS::Error> {
+        let additional_files = self.config.global.additional_files.as_deref();
+        let (named, others): (Vec<&Path>, Vec<&Path>) = self
+            .version_files(configured_files)
+            .into_iter()
+            .partition(|file| {
+                let mut entries = additional_files.unwrap_or_default().iter();
+                entries.any(|entry| {
+                    !files::is_glob_pattern(entry) && self.repo.path().join(entry) == *file
+                })
+            });
+        if !named.is_empty() {
+            self.repo.check_not_ignored(named).await?;
+        }
+        self.repo.check_tracked(others).await
+    }
+
     fn additional_files(&self) -> Result<Vec<PathBuf>, BumpError<VCS>> {
         let entries = self
             .config
@@ -460,10 +481,8 @@ where
 
         let configured_files = Arc::new(configured_files);
 
-        // Only changes to tracked files are staged, so an untracked one would stop the bump halfway.
         if self.config.global.commit && !self.config.global.dry_run {
-            self.repo
-                .check_tracked(self.version_files(&configured_files))
+            self.check_version_files(&configured_files)
                 .await
                 .map_err(BumpError::CheckTracked)?;
         }
@@ -808,15 +827,14 @@ where
         next_version_serialized: String,
         ctx: &HashMap<String, String>,
     ) -> Result<(), BumpError<VCS>> {
-        let files_to_commit = self.version_files(configured_files);
-
-        // Listing a path in `additional_files` opts in to everything under it, so these are
-        // staged apart from the version files, which only ever have their changes staged.
+        // Listing a path in `additional_files` opts in to everything under it, new files included.
+        // The remaining version files only have their changes staged.
         let explicit_paths: IndexSet<&Path> = additional_files
             .iter()
             .map(std::convert::AsRef::as_ref)
-            .filter(|path| !files_to_commit.contains(path))
             .collect();
+        let mut files_to_commit = self.version_files(configured_files);
+        files_to_commit.retain(|path| !explicit_paths.contains(path));
 
         if self.config.global.commit {
             self.logger

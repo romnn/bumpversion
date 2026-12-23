@@ -334,7 +334,7 @@ fn is_path_root(component: Component<'_>) -> bool {
 ///
 /// The prefix and root are skipped: a canonical Windows path starts with the verbatim prefix
 /// `\\?\`, whose `?` is not a wildcard.
-fn is_glob_pattern(path: &Path) -> bool {
+pub(crate) fn is_glob_pattern(path: &Path) -> bool {
     path.components()
         .filter(|component| !is_path_root(*component))
         .any(|component| {

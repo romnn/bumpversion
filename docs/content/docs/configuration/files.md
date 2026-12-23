@@ -109,7 +109,7 @@ change either result yet.
 
 ## Extra files in the commit
 
-`additional_files` lists paths that are staged with the release commit but are not rewritten. Use it
+`additional_files` lists paths that are staged with the release commit. It does not rewrite them. Use it
 for a file that a [hook]({{< ref "/docs/configuration/hooks.md" >}}) regenerates, such as a lockfile or
 a changelog:
 
@@ -117,15 +117,17 @@ a changelog:
 additional_files = ["Cargo.lock", "CHANGELOG.md"]
 ```
 
-- An entry can be a glob pattern. Patterns resolve against the repository root, and a pattern that
-  matches nothing is skipped with a warning.
+- An entry can be a glob pattern. A pattern that matches nothing is skipped with a warning.
+- Paths and patterns are relative to the directory `bumpversion` runs in, or to the one `--dir` names,
+  like those in `[[files]]`.
 - A matched directory is staged with everything under it, so a stray untracked file in it is
   committed too. List a narrower path or a glob to avoid that.
 - Each entry is staged with `git add`, so modified, deleted, new and renamed files under it are all
   committed. `bumpversion` stages nothing outside the listed paths, and ignored files are skipped. A file that is already staged goes into the commit too.
 - The files from `[[files]]` entries and a config file in the repository are staged with `git add --update`, which
   needs files git already tracks. When one is untracked, a bump that commits stops before it
-  rewrites anything, so commit them before the first bump.
+  rewrites anything. Commit such a file first, or list its path in `additional_files` too. A glob or a
+  directory that covers it is not enough, and git must not ignore it.
 
 For a Rust project, the [Cargo.lock example]({{< ref "/docs/rust.md#keeping-cargolock-in-the-release-commit" >}})
 shows the whole pattern: a hook that refreshes the lockfile, and the entry that stages it.
