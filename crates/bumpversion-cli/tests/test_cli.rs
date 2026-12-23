@@ -2056,7 +2056,7 @@ fn test_environment_variable_that_is_not_utf8() -> eyre::Result<()> {
     let temp = armed_repo()?;
     Command::new(env!("CARGO_BIN_EXE_bumpversion"))
         .current_dir(temp.path())
-        .env("LEGACY", OsStr::from_bytes(b"caf\xe9"))
+        .env("LEGACY", OsStr::from_bytes(b"\xff"))
         .args(["show", "current_version"])
         .assert()
         .success()
@@ -2364,6 +2364,34 @@ fn test_missing_version_file_stops_the_bump_before_it_writes() -> eyre::Result<(
 
     bump(&["--ignore-missing-files"]).success();
     assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.4\n");
+    Ok(())
+}
+
+/// A file that cannot be written stops the bump before it writes the ones before it.
+#[test]
+fn test_read_only_file_stops_the_bump_before_it_writes() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            files = [{ filename = "A" }, { filename = "B" }]
+        "#},
+    )?;
+    let dir = temp.path();
+    fs::write(dir.join("A"), "1.2.3\n")?;
+    fs::write(dir.join("B"), "1.2.3\n")?;
+    let mut permissions = fs::metadata(dir.join("B"))?.permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(dir.join("B"), permissions)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["patch", "--allow-dirty"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("io error for"));
+    assert_eq!(fs::read_to_string(dir.join("A"))?, "1.2.3\n");
     Ok(())
 }
 

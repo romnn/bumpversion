@@ -221,17 +221,19 @@ pub(crate) async fn read(path: &Path) -> Result<String, IoError> {
     content.map_err(|source| IoError::new(source, path))
 }
 
+/// Open the existing file at `path` for writing, with its content as it is.
+async fn open_for_writing(path: &Path) -> Result<tokio::fs::File, IoError> {
+    let file = tokio::fs::OpenOptions::new().write(true).open(path).await;
+    file.map_err(|source| IoError::new(source, path))
+}
+
 /// Replace the content of the existing file at `path`.
 async fn write(path: &Path, content: &str) -> Result<(), IoError> {
     use tokio::io::AsyncWriteExt as _;
 
     let as_io_error = |source: std::io::Error| IoError::new(source, path);
-    let mut file = tokio::fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(path)
-        .await
-        .map_err(as_io_error)?;
+    let mut file = open_for_writing(path).await?;
+    file.set_len(0).await.map_err(as_io_error)?;
     file.write_all(content.as_bytes())
         .await
         .map_err(as_io_error)?;
@@ -305,14 +307,19 @@ impl Modifications {
     /// # Errors
     ///
     /// Returns an [`IoError`] that names the file that could not be written.
-    /// The files before it are written already.
+    /// No file has been written if one of them does not allow it, such as a read-only file.
     pub async fn write(&self) -> Result<(), IoError> {
-        for (path, modification) in &self.files {
-            if let Some(modification) = modification
-                && modification.before != modification.after
-            {
-                write(path, &modification.after).await?;
-            }
+        let changed = || {
+            self.files.iter().filter_map(|(path, modification)| {
+                let modification = modification.as_ref()?;
+                (modification.before != modification.after).then_some((path, &modification.after))
+            })
+        };
+        for (path, _) in changed() {
+            open_for_writing(path).await?;
+        }
+        for (path, content) in changed() {
+            write(path, content).await?;
         }
         Ok(())
     }
