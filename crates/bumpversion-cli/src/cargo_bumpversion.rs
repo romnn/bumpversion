@@ -11,7 +11,6 @@ mod logging;
 mod options;
 mod verbose;
 
-use clap::Parser;
 use std::ffi::{OsStr, OsString};
 use std::process::ExitCode;
 
@@ -35,7 +34,7 @@ fn cargo_subcommand_name() -> &'static str {
 /// argument is passed through untouched, which is what keeps a direct
 /// `cargo-bumpversion patch` working identically.
 ///
-/// `argv[0]` is deliberately preserved. [`Parser::parse_from`] treats the first
+/// `argv[0]` is deliberately preserved. clap treats the first
 /// element as the program name and discards it, so dropping it here would make
 /// clap silently swallow the first *real* argument — the defect that turned
 /// read-only invocations such as `cargo bumpversion show-bump major` into actual
@@ -63,8 +62,7 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let mut options = options::Options::parse_from(normalize_args(std::env::args_os()));
-    options::fix(&mut options);
+    let options = options::parse(normalize_args(std::env::args_os()));
     common::report_result(common::bumpversion(options).await)
 }
 

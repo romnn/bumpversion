@@ -1624,3 +1624,80 @@ fn test_commit_all_in_the_config_respects_no_allow_dirty() -> eyre::Result<()> {
     assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
     Ok(())
 }
+
+/// The command line wins over the environment, and the environment over the config, whichever flag of
+/// a pair each of them uses.
+#[test]
+fn test_flags_override_the_environment_and_the_config() -> eyre::Result<()> {
+    let temp = armed_repo()?;
+
+    // The arguments, the environment, and whether the bump would create a tag.
+    // The config sets `tag = true`.
+    for (args, env, tags) in [
+        (vec!["patch"], None, true),
+        (
+            vec!["--no-tag", "patch"],
+            Some(("BUMPVERSION_TAG", "true")),
+            false,
+        ),
+        (
+            vec!["patch", "--no-tag"],
+            Some(("BUMPVERSION_TAG", "true")),
+            false,
+        ),
+        (
+            vec!["patch", "--tag"],
+            Some(("BUMPVERSION_NO_TAG", "true")),
+            true,
+        ),
+        (vec!["patch"], Some(("BUMPVERSION_TAG", "false")), false),
+        (vec!["patch"], Some(("BUMPVERSION_NO_TAG", "true")), false),
+        (vec!["patch"], Some(("BUMPVERSION_NO_TAG", "false")), true),
+        (vec!["patch", "--tag", "--no-tag"], None, true),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(temp.path())
+            .env_remove("BUMPVERSION_TAG")
+            .env_remove("BUMPVERSION_NO_TAG")
+            .args(["--dry-run", "-v", "--color", "never"])
+            .args(&args)
+            .envs(env)
+            .output()?;
+        assert!(output.status.success());
+        let report = String::from_utf8(output.stdout)?;
+        assert_eq!(
+            report.contains("tag = v1.2.4"),
+            tags,
+            "args {args:?} with {env:?}"
+        );
+    }
+    Ok(())
+}
+
+/// `--commit-all` allows a dirty tree over the environment, while `--no-commit-all` leaves a
+/// configured `allow_dirty` in effect.
+#[test]
+fn test_commit_all_flags_and_allow_dirty() -> eyre::Result<()> {
+    let temp = additional_files_repo("[]")?;
+    let dir = temp.path();
+    let config = fs::read_to_string(dir.join(".bumpversion.toml"))?;
+    fs::write(
+        dir.join(".bumpversion.toml"),
+        config.replace("additional_files = []", "allow_dirty = true"),
+    )?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["patch", "--no-commit-all"])
+        .assert()
+        .success();
+
+    fs::write(dir.join("notes.txt"), "changed\n")?;
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .env("BUMPVERSION_ALLOW_DIRTY", "false")
+        .args(["patch", "--commit-all"])
+        .assert()
+        .success();
+    Ok(())
+}

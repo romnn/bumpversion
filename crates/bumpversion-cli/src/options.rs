@@ -2,19 +2,9 @@
 //!
 //! Defines flags, positional arguments, and configuration overrides via environment.
 use bumpversion::config;
+use clap::{CommandFactory as _, FromArgMatches as _, parser::ValueSource};
+use std::ffi::OsString;
 use std::path::PathBuf;
-
-/// Trait to invert an `Option<bool>`, used for negatable flags (e.g., --flag/--no-flag).
-pub trait Invert {
-    /// Flip the contained boolean if present.
-    fn invert(self) -> Self;
-}
-
-impl Invert for Option<bool> {
-    fn invert(self) -> Self {
-        self.map(|value| !value)
-    }
-}
 
 /// Subcommands for the CLI.
 #[derive(clap::Parser, Debug, Clone)]
@@ -340,7 +330,7 @@ pub struct Options {
         action = clap::ArgAction::SetTrue,
         global = true,
     )]
-    pub no_sign_tag: Option<bool>,
+    pub no_sign_tags: Option<bool>,
 
     #[clap(
         long = "tag-name",
@@ -382,38 +372,59 @@ pub struct Options {
     pub args: Vec<String>,
 }
 
-pub fn fix(options: &mut Options) {
-    // HACK(roman):
-    //
-    // For some reason, clap v4 may set `options.allow_dirty = Some(false)` when using
-    // `clap::ArgAction::SetTrue` and the flag is not specified.
-    //
-    // It's fine to check for these cases, since `clap::ArgAction::SetTrue` does not allow
-    // users to set `--allow-dirty=false`.
-    for boolean_option in [
-        &mut options.allow_dirty,
-        &mut options.no_allow_dirty,
-        &mut options.regex,
-        &mut options.no_regex,
-        &mut options.no_configured_files,
-        &mut options.ignore_missing_files,
-        &mut options.no_ignore_missing_files,
-        &mut options.ignore_missing_version,
-        &mut options.no_ignore_missing_version,
-        &mut options.dry_run,
-        &mut options.commit,
-        &mut options.no_commit,
-        &mut options.commit_all,
-        &mut options.no_commit_all,
-        &mut options.tag,
-        &mut options.no_tag,
-        &mut options.sign_tags,
-        &mut options.no_sign_tag,
+/// Parse `args`, or print the usage error and exit.
+///
+/// Every `--x` and `--no-x` pair is resolved into the field of `--x`.
+pub fn parse(args: impl IntoIterator<Item = OsString>) -> Options {
+    let matches = Options::command().get_matches_from(args);
+    let mut options = Options::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
+
+    // clap reports a flag that is not given as `Some(false)`, so ask where each value comes from.
+    let is_from = |id: &str, source| matches.value_source(id) == Some(source);
+
+    // The command line wins over the environment, whichever flag of the pair each of them uses.
+    for (id, flag) in [
+        ("allow_dirty", &mut options.allow_dirty),
+        ("regex", &mut options.regex),
+        ("ignore_missing_files", &mut options.ignore_missing_files),
+        (
+            "ignore_missing_version",
+            &mut options.ignore_missing_version,
+        ),
+        ("commit", &mut options.commit),
+        ("commit_all", &mut options.commit_all),
+        ("tag", &mut options.tag),
+        ("sign_tags", &mut options.sign_tags),
     ] {
-        if *boolean_option != Some(true) {
-            *boolean_option = None;
-        }
+        let no_id = format!("no_{id}");
+        *flag = if is_from(id, ValueSource::CommandLine) {
+            Some(true)
+        } else if is_from(&no_id, ValueSource::CommandLine) {
+            Some(false)
+        } else if is_from(id, ValueSource::EnvVariable) {
+            Some(matches.get_flag(id))
+        } else {
+            // `BUMPVERSION_NO_X=false` asks for nothing.
+            matches.get_flag(&no_id).then_some(false)
+        };
     }
+
+    // `--commit-all` implies `--allow-dirty`, and like any flag it overrides the environment.
+    let commit_all = options.commit_all.filter(|commit_all| *commit_all);
+    let is_dirty_flag_given = is_from("allow_dirty", ValueSource::CommandLine)
+        || is_from("no_allow_dirty", ValueSource::CommandLine);
+    options.allow_dirty = if is_from("commit_all", ValueSource::CommandLine) && !is_dirty_flag_given
+    {
+        commit_all
+    } else {
+        options.allow_dirty.or(commit_all)
+    };
+
+    // These have no counterpart, so they can only be enabled.
+    options.no_configured_files = options.no_configured_files.filter(|flag| *flag);
+    options.dry_run = options.dry_run.filter(|flag| *flag);
+
+    options
 }
 
 /// Errors in the command-line arguments that clap cannot check itself.
@@ -510,7 +521,7 @@ pub fn global_cli_config(options: &Options) -> Result<bumpversion::config::Globa
             .map_err(|source| Error::FormatString { option, source })
     };
 
-    let search_as_regex = options.regex.or(options.no_regex.invert()).unwrap_or(false);
+    let search_as_regex = options.regex.unwrap_or(false);
 
     let search = options
         .search
@@ -562,31 +573,21 @@ pub fn global_cli_config(options: &Options) -> Result<bumpversion::config::Globa
         .map(|value| format_string("message", value))
         .transpose()?;
 
-    let commit_all = options.commit_all.or(options.no_commit_all.invert());
-
     let cli_overrides = bumpversion::config::GlobalConfig {
-        // `--commit-all` also overrides an `allow_dirty = false` in the config.
-        allow_dirty: options
-            .allow_dirty
-            .or(options.no_allow_dirty.invert())
-            .or(options.commit_all),
+        allow_dirty: options.allow_dirty,
         current_version: options.current_version.clone(),
         parse_version_pattern,
         serialize_version_patterns,
         search,
         replace: options.replace.clone(),
         no_configured_files: options.no_configured_files,
-        ignore_missing_files: options
-            .ignore_missing_files
-            .or(options.no_ignore_missing_files.invert()),
-        ignore_missing_version: options
-            .ignore_missing_version
-            .or(options.no_ignore_missing_version.invert()),
+        ignore_missing_files: options.ignore_missing_files,
+        ignore_missing_version: options.ignore_missing_version,
         dry_run: options.dry_run,
-        commit: options.commit.or(options.no_commit.invert()),
-        commit_all,
-        tag: options.tag.or(options.no_tag.invert()),
-        sign_tags: options.sign_tags.or(options.no_sign_tag.invert()),
+        commit: options.commit,
+        commit_all: options.commit_all,
+        tag: options.tag,
+        sign_tags: options.sign_tags,
         tag_name,
         tag_message,
         commit_message,
