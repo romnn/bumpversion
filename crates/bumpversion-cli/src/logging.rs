@@ -73,8 +73,9 @@ pub fn setup(
             {
                 Ok(env_filter) => env_filter,
                 Err(err) => {
-                    eprintln!("invalid log filter {directive:?}: {err}");
-                    eprintln!("falling back to default logging");
+                    crate::common::print_error(format_args!(
+                        "invalid log filter {directive:?}: {err}, falling back to default logging\n"
+                    ));
                     default_env_filter
                 }
             }

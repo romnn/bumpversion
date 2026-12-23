@@ -715,8 +715,6 @@ pub mod tests {
     use indexmap::IndexMap;
     use similar_asserts::assert_eq as sim_assert_eq;
 
-    use std::path::PathBuf;
-
     pub(crate) type ParseTomlResult = (
         Result<Option<Config>, super::ParseError>,
         usize,
@@ -1912,8 +1910,19 @@ pub mod tests {
             .collect::<IndexMap<_, _>>(),
         );
 
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        std::fs::create_dir(root.join("bumpversion"))?;
+        for file in [
+            "bumpversion/__init__.py",
+            "CHANGELOG.md",
+            "action.yml",
+            "Dockerfile",
+        ] {
+            std::fs::write(root.join(file), "")?;
+        }
         let file_map =
-            crate::files::resolve_files_from_config(&mut config, &component_configs, None)?;
+            crate::files::resolve_files_from_config(&mut config, &component_configs, &root)?;
         let include_bumps = vec![
             "major".to_string(),
             "minor".to_string(),
@@ -1925,7 +1934,7 @@ pub mod tests {
             file_map.into_iter().collect::<Vec<_>>(),
             vec![
                 (
-                    PathBuf::from("bumpversion/__init__.py"),
+                    root.join("bumpversion/__init__.py"),
                     vec![FileChange {
                         parse_version_pattern: parse_regex.clone(),
                         serialize_version_patterns: serialize.clone(),
@@ -1942,7 +1951,7 @@ pub mod tests {
                     }]
                 ),
                 (
-                    PathBuf::from("CHANGELOG.md"),
+                    root.join("CHANGELOG.md"),
                     vec![
                         FileChange {
                             parse_version_pattern: parse_regex.clone(),
@@ -1978,7 +1987,7 @@ pub mod tests {
                     ],
                 ),
                 (
-                    PathBuf::from("action.yml"),
+                    root.join("action.yml"),
                     vec![FileChange {
                         parse_version_pattern: parse_regex.clone(),
                         serialize_version_patterns: serialize.clone(),
@@ -1998,7 +2007,7 @@ pub mod tests {
                     },],
                 ),
                 (
-                    PathBuf::from("Dockerfile"),
+                    root.join("Dockerfile"),
                     vec![
                         FileChange {
                             parse_version_pattern: parse_regex.clone(),

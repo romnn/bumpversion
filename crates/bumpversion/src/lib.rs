@@ -38,7 +38,7 @@
 //! let file_map = bumpversion::files::resolve_files_from_config(
 //!   &mut config,
 //!   &components,
-//!   Some(repo.path()),
+//!   repo.path(),
 //! )?;
 //!
 //! let TagAndRevision { tag, revision } = repo.latest_tag_and_revision(
@@ -82,12 +82,11 @@ use crate::{
 };
 use colored::{Color, Colorize};
 use files::IoError;
-use futures::stream::{StreamExt, TryStreamExt};
+use futures::stream::StreamExt;
 use indexmap::{IndexMap, IndexSet};
 use logging::{LogExt, Verbosity};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 /// Specifies which version bump to perform.
 ///
@@ -171,22 +170,17 @@ where
 
     let config_files = futures::stream::iter(config_files)
         .then(|config_file| async move {
-            if !config_file.path.is_file() {
-                return Ok(None);
-            }
-            let path = config_file
-                .path
-                .canonicalize()
-                .map_err(|source| IoError::new(source, &config_file.path))
-                .map_err(config::Error::from)?;
+            let path = match config_file.path.canonicalize() {
+                Ok(path) if path.is_file() => path,
+                Ok(_) => return Ok(None),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(source) => return Err(IoError::new(source, &config_file.path).into()),
+            };
             let config_file = config::ConfigFile {
                 path,
                 ..config_file
             };
-            let config = tokio::fs::read_to_string(&config_file.path)
-                .await
-                .map_err(|source| IoError::new(source, &config_file.path))
-                .map_err(config::Error::from)?;
+            let config = files::read(&config_file.path).await?;
 
             let file_id = printer.add_source_file(&config_file.path, config.clone());
 
@@ -267,9 +261,12 @@ where
     /// Error replacing version in project files.
     #[error("failed to replace version")]
     ReplaceVersion(#[from] crate::files::ReplaceVersionError),
-    /// A required template argument was missing.
+    /// A template could not be rendered.
     #[error(transparent)]
-    MissingArgument(#[from] f_string::MissingArgumentError),
+    Format(#[from] f_string::FormatError),
+    /// `commit_args` cannot be split like a shell command line.
+    #[error("commit_args has an unclosed quote or a trailing backslash: {0}")]
+    InvalidCommitArgs(String),
     /// An `additional_files` entry could not be resolved.
     #[error("failed to resolve additional_files")]
     AdditionalFiles(#[source] crate::files::GlobError),
@@ -295,6 +292,42 @@ where
     Tag(#[source] VCS::Error),
 }
 
+/// The commit and the tag of a release.
+///
+/// They are rendered before the first write, so a template that cannot be rendered does not stop
+/// the bump halfway.
+#[derive(Debug)]
+struct Release {
+    /// The commit, unless the config disables it.
+    commit: Option<ReleaseCommit>,
+    /// The tag, unless the config disables it.
+    tag: Option<ReleaseTag>,
+}
+
+impl Release {
+    fn tag_name(&self) -> Option<&str> {
+        self.tag.as_ref().map(|tag| tag.name.as_str())
+    }
+}
+
+/// The commit of a [`Release`].
+#[derive(Debug)]
+struct ReleaseCommit {
+    /// The commit message.
+    message: String,
+    /// The arguments for `git commit` besides the message.
+    args: Vec<String>,
+}
+
+/// The tag of a [`Release`].
+#[derive(Debug)]
+struct ReleaseTag {
+    /// The name of the tag.
+    name: String,
+    /// The message of the tag.
+    message: String,
+}
+
 /// Manager for performing version bumps in a repository.
 ///
 /// Holds the VCS interface, configuration, and file mappings needed to
@@ -315,54 +348,6 @@ pub struct BumpVersion<VCS, L> {
     pub components: config::version::VersionComponentConfigs,
     /// The configuration file to rewrite and commit, if it belongs to the repository.
     pub config_file: Option<config::ConfigFile>,
-}
-
-/// Apply configured version modifications to all configured files.
-///
-/// Returns a list of file paths paired with their modifications (or `None` if no changes were made).
-///
-/// # Errors
-///
-/// Returns [`BumpError`] if a configured file cannot be read or written, or its replacement cannot
-/// be rendered.
-pub async fn apply_modifications<'a, VCS, S>(
-    configured_files: &'a IndexMap<PathBuf, Vec<config::change::FileChange>>,
-    current_version: &version::Version,
-    new_version: &version::Version,
-    ctx_with_new_version: &HashMap<String, String, S>,
-    dry_run: bool,
-) -> Result<Vec<(&'a PathBuf, Option<files::Modification>)>, BumpError<VCS>>
-where
-    VCS: VersionControlSystem,
-    S: std::hash::BuildHasher + Clone,
-{
-    let mut modifications: Vec<(&PathBuf, Option<files::Modification>)> =
-        futures::stream::iter(configured_files.iter())
-            .map(|file| async move { file })
-            .buffer_unordered(8)
-            .then(|(path, change)| {
-                let current_version = current_version.clone();
-                let new_version = new_version.clone();
-                let ctx_with_new_version = ctx_with_new_version.clone();
-                async move {
-                    debug_assert!(path.is_absolute());
-                    let modification = files::replace_version_in_file(
-                        path,
-                        change,
-                        &current_version,
-                        &new_version,
-                        &ctx_with_new_version,
-                        dry_run,
-                    )
-                    .await?;
-                    Ok::<_, BumpError<VCS>>((path, modification))
-                }
-            })
-            .try_collect()
-            .await?;
-
-    modifications.sort_by_key(|(path, _)| (*path).clone());
-    Ok(modifications)
 }
 
 impl<VCS, L> BumpVersion<VCS, L>
@@ -418,26 +403,30 @@ where
             .map_err(BumpError::AdditionalFiles)
     }
 
-    /// The arguments for `git commit` besides the message.
-    fn commit_args(&self) -> Vec<String> {
-        let commit_args = self.config.global.commit_args.as_deref();
-        let mut args = commit_args.and_then(shlex::split).unwrap_or_default();
-        if self.config.global.commit_all {
-            args.insert(0, "--all".to_string());
-        }
-        args
-    }
-
-    fn new_version_tag(
-        &self,
-        context: &HashMap<String, String>,
-    ) -> Result<Option<String>, BumpError<VCS>> {
-        self.config
-            .global
-            .tag
-            .then(|| self.config.global.tag_name.format(context, true))
-            .transpose()
-            .map_err(Into::into)
+    /// Render the commit and the tag that the config asks for.
+    fn release(&self, context: &HashMap<String, String>) -> Result<Release, BumpError<VCS>> {
+        let global = &self.config.global;
+        let commit = if global.commit {
+            let commit_args = global.commit_args.as_deref().unwrap_or_default();
+            let mut args = shlex::split(commit_args)
+                .ok_or_else(|| BumpError::InvalidCommitArgs(commit_args.to_string()))?;
+            if global.commit_all {
+                args.insert(0, "--all".to_string());
+            }
+            let message = global.commit_message.format(context, true)?;
+            Some(ReleaseCommit { message, args })
+        } else {
+            None
+        };
+        let tag = if global.tag {
+            Some(ReleaseTag {
+                name: global.tag_name.format(context, true)?,
+                message: global.tag_message.format(context, true)?,
+            })
+        } else {
+            None
+        };
+        Ok(Release { commit, tag })
     }
 
     async fn apply_version_bump(
@@ -479,7 +468,9 @@ where
         )
         .collect();
 
-        let configured_files = Arc::new(configured_files);
+        // Hooks see the name of the tag this bump is about to create rather than the one already
+        // in the repository.
+        let release = self.release(&ctx_with_new_version)?;
 
         if self.config.global.commit && !self.config.global.dry_run {
             self.check_version_files(&configured_files)
@@ -487,38 +478,29 @@ where
                 .map_err(BumpError::CheckTracked)?;
         }
 
-        let modifications = apply_modifications(
-            &configured_files,
-            &current_version,
-            &new_version,
-            &ctx_with_new_version,
-            self.config.global.dry_run,
-        )
-        .await?;
+        let modifications = self
+            .modifications(
+                &configured_files,
+                &current_version,
+                &new_version,
+                &ctx_with_new_version,
+            )
+            .await?;
 
+        if !self.config.global.dry_run {
+            let written = modifications.write().await;
+            written.map_err(files::ReplaceVersionError::from)?;
+        }
         for (path, modification) in modifications {
             self.logger.log(Verbosity::Low, "");
-            self.logger.log_modification(path, modification);
+            self.logger.log_modification(&path, modification);
         }
-
-        if let Some(ref config_file) = self.config_file {
-            let modification = self
-                .update_config_file(config_file, &ctx_with_new_version)
-                .await?;
-            self.logger.log(Verbosity::Low, "");
-            self.logger
-                .log_modification(&config_file.path, modification);
-        }
-
-        // The tag this bump is about to create, so hooks see the new name rather
-        // than the one already on the repository. `None` when tagging is off.
-        let new_version_tag = self.new_version_tag(&ctx_with_new_version)?;
 
         self.run_pre_commit_hooks(
             Some(&current_version),
             Some(&new_version),
             &new_version_serialized,
-            new_version_tag.as_deref(),
+            release.tag_name(),
         )
         .await
         .map_err(BumpError::PreCommitHook)?;
@@ -531,7 +513,7 @@ where
             &additional_files,
             current_version_serialized.to_string(),
             new_version_serialized.clone(),
-            &ctx_with_new_version,
+            &release,
         )
         .await?;
 
@@ -539,7 +521,7 @@ where
             Some(&current_version),
             Some(&new_version),
             &new_version_serialized,
-            new_version_tag.as_deref(),
+            release.tag_name(),
         )
         .await
         .map_err(BumpError::PostCommitHook)?;
@@ -702,13 +684,13 @@ where
             Some(new_version_serialized),
         )
         .collect();
-        let new_version_tag = self.new_version_tag(&context)?;
+        let release = self.release(&context)?;
 
         self.run_pre_commit_hooks(
             Some(&current_version),
             Some(&new_version),
             new_version_serialized,
-            new_version_tag.as_deref(),
+            release.tag_name(),
         )
         .await
         .map_err(BumpError::PreCommitHook)?;
@@ -720,7 +702,7 @@ where
             &additional_files,
             current_version_serialized.clone(),
             new_version_serialized.clone(),
-            &context,
+            &release,
         )
         .await?;
 
@@ -728,7 +710,7 @@ where
             Some(&current_version),
             Some(&new_version),
             new_version_serialized,
-            new_version_tag.as_deref(),
+            release.tag_name(),
         )
         .await
         .map_err(BumpError::PostCommitHook)?;
@@ -736,46 +718,61 @@ where
         Ok(())
     }
 
-    /// Update the version string in the bumpversion configuration file.
+    /// Work out the changes to the configured files and the config file, without writing them.
     ///
-    /// Detects the file format (INI or TOML), applies version replacement using the provided
-    /// template context, and writes the file if modified (unless dry-run is enabled).
-    /// Supports:
-    /// - `.bumpversion.cfg` and `setup.cfg` (INI)
-    /// - `.bumpversion.toml` and `pyproject.toml` (TOML)
+    /// The paths are resolved here, after the setup hooks, which may change where they lead.
+    /// The changes to a file are made in the order of `configured_files`, and the config file's
+    /// `current_version` is replaced last.
     ///
-    /// # Arguments
-    /// * `config_file` - The configuration file variant indicating path and format.
-    /// * `ctx` - Mapping of template variables for version substitution.
-    ///
-    /// # Returns
-    /// * `Ok(Some(modification))` when the file was updated and a diff is available.
-    /// * `Ok(None)` when bumpversion does not write the format.
-    ///
-    /// # Errors
-    /// Returns `BumpError::ReplaceVersion` if the version replacement fails due to
-    /// I/O, serialization, or template errors.
-    pub async fn update_config_file<K, V>(
+    /// The files are sorted by path and followed by the config file, unless it is one of them.
+    async fn modifications(
         &self,
-        config_file: &config::ConfigFile,
-        ctx: &HashMap<K, V>,
-    ) -> Result<Option<files::Modification>, BumpError<VCS>>
-    where
-        K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
-        V: AsRef<str> + std::fmt::Debug,
-    {
-        let path = &config_file.path;
-        let dry_run = self.config.global.dry_run;
-        let modification = match config_file.format {
-            config::ConfigFormat::SetupCfg | config::ConfigFormat::BumpversionCfg => {
-                config::ini::replace_version(path, &self.config, ctx, dry_run).await
+        configured_files: &FileMap,
+        current_version: &version::Version,
+        new_version: &version::Version,
+        ctx: &HashMap<String, String>,
+    ) -> Result<files::Modifications, files::ReplaceVersionError> {
+        let missing = |path: &Path| files::ReplaceVersionError::Missing {
+            path: path.to_path_buf(),
+        };
+
+        let mut modifications = files::Modifications::default();
+        for (path, changes) in configured_files {
+            match modifications.open(path).await? {
+                Some(modification) => {
+                    files::replace_version(
+                        modification,
+                        changes,
+                        current_version,
+                        new_version,
+                        ctx,
+                    )?;
+                }
+                None if changes.iter().all(|change| change.ignore_missing_file) => {
+                    tracing::info!(?path, "file not found");
+                }
+                None => return Err(missing(path)),
             }
-            config::ConfigFormat::Toml => {
-                config::toml::replace_version(path, &self.config, ctx, dry_run).await
+        }
+        modifications.sort_by_path();
+
+        if let Some(config_file) = &self.config_file {
+            let path = config_file.path.as_path();
+            let modification = modifications.open(path).await?;
+            let modification = modification.ok_or_else(|| missing(path))?;
+            match config_file.format {
+                config::ConfigFormat::SetupCfg | config::ConfigFormat::BumpversionCfg => {
+                    config::ini::replace_version(modification, &self.config, ctx)?;
+                }
+                config::ConfigFormat::Toml => {
+                    config::toml::replace_version(modification, &self.config, ctx)?;
+                }
+                // bumpversion does not write this format yet.
+                config::ConfigFormat::CargoToml => {}
             }
-            config::ConfigFormat::CargoToml => Ok(None),
-        }?;
-        Ok(modification)
+        }
+
+        Ok(modifications)
     }
 
     /// Stage the release files.
@@ -813,19 +810,18 @@ where
     ///   below a listed path is committed too.
     /// * `current_version_serialized` - Previous version string before bump.
     /// * `next_version_serialized` - New version string after bump.
-    /// * `ctx` - Context map used to format commit and tag templates.
+    /// * `release` - The commit and the tag to create.
     ///
     /// # Errors
     /// Returns [`BumpError::Add`], [`BumpError::Commit`], or [`BumpError::Tag`] for the VCS step
-    /// that failed, so a caller can tell whether the changes are still uncommitted, or an error if
-    /// message/tag formatting fails.
-    pub async fn commit_changes(
+    /// that failed, so a caller can tell whether the changes are still uncommitted.
+    async fn commit_changes(
         &self,
         configured_files: &IndexMap<PathBuf, Vec<config::change::FileChange>>,
         additional_files: &[impl AsRef<Path>],
         current_version_serialized: String,
         next_version_serialized: String,
-        ctx: &HashMap<String, String>,
+        release: &Release,
     ) -> Result<(), BumpError<VCS>> {
         // Listing a path in `additional_files` opts in to everything under it, new files included.
         // The remaining version files only have their changes staged.
@@ -836,7 +832,7 @@ where
         let mut files_to_commit = self.version_files(configured_files);
         files_to_commit.retain(|path| !explicit_paths.contains(path));
 
-        if self.config.global.commit {
+        if let Some(commit) = &release.commit {
             self.logger
                 .log(Verbosity::Low, &format!("{}", "[commit]".magenta()));
 
@@ -856,12 +852,11 @@ where
                 self.stage(&files_to_commit, &explicit_paths).await?;
             }
 
-            let commit_message = self.config.global.commit_message.format(ctx, true)?;
-            tracing::info!(msg = commit_message, "commit");
+            tracing::info!(msg = commit.message, "commit");
 
             self.logger.log(
                 Verbosity::Low,
-                &format!("\t{} {}", "commit".dimmed(), commit_message.cyan()),
+                &format!("\t{} {}", "commit".dimmed(), commit.message.cyan()),
             );
 
             if !self.config.global.dry_run {
@@ -880,16 +875,18 @@ where
                     ),
                 ];
                 self.repo
-                    .commit(commit_message.as_str(), self.commit_args(), env)
+                    .commit(commit.message.as_str(), &commit.args, env)
                     .await
                     .map_err(BumpError::Commit)?;
             }
         }
 
-        if self.config.global.tag {
+        if let Some(tag) = &release.tag {
             let sign_tag = self.config.global.sign_tags;
-            let tag_name = self.config.global.tag_name.format(ctx, true)?;
-            let tag_message = self.config.global.tag_message.format(ctx, true)?;
+            let ReleaseTag {
+                name: tag_name,
+                message: tag_message,
+            } = tag;
 
             tracing::info!(msg = tag_message, name = tag_name, "tag");
 
@@ -898,7 +895,7 @@ where
             self.logger
                 .log(Verbosity::Low, &format!("{}", "[tag]".magenta()));
 
-            if existing_tags.contains(&tag_name) {
+            if existing_tags.contains(tag_name) {
                 self.logger.log(
                     Verbosity::Low,
                     &format!(
@@ -922,7 +919,7 @@ where
                 );
                 if !self.config.global.dry_run {
                     self.repo
-                        .tag(tag_name.as_str(), Some(&tag_message), sign_tag)
+                        .tag(tag_name.as_str(), Some(tag_message), sign_tag)
                         .await
                         .map_err(BumpError::Tag)?;
                 }

@@ -6,7 +6,7 @@ use crate::{
     f_string::{self, PythonFormatString},
     version::{self, Version},
 };
-use indexmap::IndexMap;
+use indexmap::{IndexMap, map::Entry};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
@@ -38,9 +38,9 @@ pub enum ReplaceVersionError {
     /// Failed to serialize a version according to the configured patterns.
     #[error(transparent)]
     Serialize(#[from] version::SerializeError),
-    /// Required template argument is missing.
+    /// A template could not be rendered.
     #[error(transparent)]
-    MissingArgument(#[from] f_string::MissingArgumentError),
+    Format(#[from] f_string::FormatError),
     /// Invalid Python-style format string.
     #[error(transparent)]
     InvalidFormatString(#[from] f_string::ParseError),
@@ -51,27 +51,38 @@ pub enum ReplaceVersionError {
     /// TOML editing error.
     #[error(transparent)]
     Toml(#[from] toml_edit::TomlError),
+    /// A path leads to no file, and a change to it does not allow that.
+    #[error("{} does not exist", path.display())]
+    Missing {
+        /// The path as its entry produces it.
+        path: PathBuf,
+    },
+    /// A path leads to a directory, a named pipe or anything else that is not a regular file.
+    #[error("{} is not a regular file", path.display())]
+    NotAFile {
+        /// The canonical path.
+        path: PathBuf,
+    },
 }
 
-/// Apply a list of `changes` to the input `before` content,
-/// producing the modified text and a record of replacements.
+/// Apply `changes` to the pending content of a file, on top of the changes already made to it.
 ///
 /// # Errors
-/// Returns `ReplaceVersionError` if serialization, I/O, or formatting fails.
-pub fn replace_version<'a, K, V, S>(
-    before: String,
-    changes: &'a [FileChange],
-    current_version: &'a Version,
-    new_version: &'a Version,
-    ctx: &'a HashMap<K, V, S>,
-) -> Result<Modification, ReplaceVersionError>
+///
+/// Returns [`ReplaceVersionError`] if a version cannot be serialized or a template cannot be
+/// rendered.
+pub fn replace_version<K, V, S>(
+    modification: &mut Modification,
+    changes: &[FileChange],
+    current_version: &Version,
+    new_version: &Version,
+    ctx: &HashMap<K, V, S>,
+) -> Result<(), ReplaceVersionError>
 where
     K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
     V: AsRef<str> + std::fmt::Debug,
     S: std::hash::BuildHasher,
 {
-    let mut after = before.clone();
-    let mut replacements = vec![];
     for change in changes {
         tracing::debug!(
             search = ?change.search,
@@ -133,9 +144,11 @@ where
         //     return Ok(());
         // }
 
-        after = search_regex.replace_all(&after, &replacement).to_string();
+        modification.after = search_regex
+            .replace_all(&modification.after, &replacement)
+            .into_owned();
 
-        replacements.push(Replacement {
+        modification.replacements.push(Replacement {
             search_pattern: search_pattern.to_string(),
             search: search_regex.as_str().to_string(),
             replace_pattern: replace_pattern.clone(),
@@ -143,12 +156,7 @@ where
         });
     }
 
-    let modification = Modification {
-        before,
-        after,
-        replacements,
-    };
-    Ok(modification)
+    Ok(())
 }
 
 /// A single substitution made during version replacement.
@@ -203,68 +211,128 @@ impl Modification {
     }
 }
 
-/// Read a file at `path`, apply version replacement, and write back if changed.
-///
-/// Honors `dry_run` to skip writing. Returns `None` if file unchanged or missing (when allowed).
+/// Read the file at `path`.
 ///
 /// # Errors
 ///
-/// Returns [`ReplaceVersionError`] if the file cannot be read or written, or a configured version
-/// replacement cannot be rendered.
-pub async fn replace_version_in_file<K, V, S>(
-    path: &Path,
-    changes: &[FileChange],
-    current_version: &Version,
-    new_version: &Version,
-    ctx: &HashMap<K, V, S>,
-    dry_run: bool,
-) -> Result<Option<Modification>, ReplaceVersionError>
-where
-    K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
-    V: AsRef<str> + std::fmt::Debug,
-    S: std::hash::BuildHasher,
-{
-    let as_io_error = |source: std::io::Error| -> IoError { IoError::new(source, path) };
-    if !path.is_file() {
-        if changes.iter().all(|change| change.ignore_missing_file) {
-            tracing::info!(?path, "file not found");
-            return Ok(None);
+/// Returns an [`IoError`] that names the file.
+pub(crate) async fn read(path: &Path) -> Result<String, IoError> {
+    let content = tokio::fs::read_to_string(path).await;
+    content.map_err(|source| IoError::new(source, path))
+}
+
+/// Open the existing file at `path` for writing, with its content as it is.
+async fn open_for_writing(path: &Path) -> Result<tokio::fs::File, IoError> {
+    let file = tokio::fs::OpenOptions::new().write(true).open(path).await;
+    file.map_err(|source| IoError::new(source, path))
+}
+
+/// Replace the content of the existing file at `path`.
+async fn write(path: &Path, content: &str) -> Result<(), IoError> {
+    use tokio::io::AsyncWriteExt as _;
+
+    let as_io_error = |source: std::io::Error| IoError::new(source, path);
+    let mut file = open_for_writing(path).await?;
+    file.set_len(0).await.map_err(as_io_error)?;
+    file.write_all(content.as_bytes())
+        .await
+        .map_err(as_io_error)?;
+    file.flush().await.map_err(as_io_error)
+}
+
+/// The modifications of a bump, worked out and not written yet.
+///
+/// A file is held once, under its canonical path, whichever paths lead to it.
+/// Every change is made to the content that the changes before it left, so the changes to one file
+/// add up and the file is written once.
+#[derive(Debug, Default)]
+pub struct Modifications {
+    /// The files by canonical path.
+    ///
+    /// A path that leads to no file is kept as it was given, without a modification.
+    files: IndexMap<PathBuf, Option<Modification>>,
+}
+
+impl Modifications {
+    /// Returns the pending content of the file that `path` leads to, or `None` if no file is there.
+    ///
+    /// The file is read the first time a path leads to it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplaceVersionError::Io`] if the path cannot be resolved or the file cannot be
+    /// read, and [`ReplaceVersionError::NotAFile`] if the path leads to something else than a
+    /// regular file.
+    pub async fn open(
+        &mut self,
+        path: &Path,
+    ) -> Result<Option<&mut Modification>, ReplaceVersionError> {
+        let file = match tokio::fs::canonicalize(path).await {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                self.files.entry(path.to_path_buf()).or_insert(None);
+                return Ok(None);
+            }
+            Err(source) => return Err(IoError::new(source, path).into()),
+        };
+        let modification = match self.files.entry(file) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let file = entry.key();
+                // Checked before the file is opened, because opening a named pipe waits for a
+                // process that writes to it.
+                let metadata = tokio::fs::metadata(file).await;
+                let metadata = metadata.map_err(|source| IoError::new(source, file))?;
+                if !metadata.is_file() {
+                    return Err(ReplaceVersionError::NotAFile { path: file.clone() });
+                }
+                let before = read(file).await?;
+                entry.insert(Some(Modification {
+                    after: before.clone(),
+                    before,
+                    replacements: vec![],
+                }))
+            }
+        };
+        Ok(modification.as_mut())
+    }
+
+    /// Sort the files by path.
+    pub fn sort_by_path(&mut self) {
+        self.files.sort_keys();
+    }
+
+    /// Write every file whose content changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`IoError`] that names the file that could not be written.
+    /// No file has been written if one of them does not allow it, such as a read-only file.
+    pub async fn write(&self) -> Result<(), IoError> {
+        let changed = || {
+            self.files.iter().filter_map(|(path, modification)| {
+                let modification = modification.as_ref()?;
+                (modification.before != modification.after).then_some((path, &modification.after))
+            })
+        };
+        for (path, _) in changed() {
+            open_for_writing(path).await?;
         }
-        let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "not found");
-        return Err(ReplaceVersionError::from(as_io_error(not_found)));
+        for (path, content) in changed() {
+            write(path, content).await?;
+        }
+        Ok(())
     }
+}
 
-    let before = tokio::fs::read_to_string(path).await.map_err(as_io_error)?;
-    let modification = replace_version(before, changes, current_version, new_version, ctx)?;
+/// The files in their order, each with its modification unless the path leads to no file.
+impl IntoIterator for Modifications {
+    type Item = (PathBuf, Option<Modification>);
+    type IntoIter = indexmap::map::IntoIter<PathBuf, Option<Modification>>;
 
-    if modification.before == modification.after {
-        // tracing::warn!(?path, "no change after version replacement");
-        // TODO(roman): can we also not do this?
-        // && current_version.original {
-        // og_context = deepcopy(context)
-        // og_context["current_version"] = current_version.original
-        // search_for_og, _ = self.file_change.get_search_pattern(og_context)
-        // file_content_after = search_for_og.sub(replace_with, file_content_before)
-        // return Ok(());
+    fn into_iter(self) -> Self::IntoIter {
+        self.files.into_iter()
     }
-
-    if !dry_run {
-        use tokio::io::AsyncWriteExt;
-        let file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create(false)
-            .truncate(true)
-            .open(path)
-            .await
-            .map_err(as_io_error)?;
-        let mut writer = tokio::io::BufWriter::new(file);
-        writer
-            .write_all(modification.after.as_bytes())
-            .await
-            .map_err(as_io_error)?;
-        writer.flush().await.map_err(as_io_error)?;
-    }
-    Ok(Some(modification))
 }
 
 /// Errors encountered when resolving glob patterns to file paths.
@@ -440,6 +508,10 @@ fn resolve_glob_files(
 }
 
 /// Mapping from file paths to the list of version `FileChange`s to apply.
+///
+/// A path is the one that its `[[files]]` entry produces.
+/// `included_paths` and `excluded_paths` select it, and it is the path that is staged.
+/// Several paths can lead to one file, which [`Modifications`] finds out when it reads them.
 pub type FileMap = IndexMap<PathBuf, Vec<FileChange>>;
 
 /// Build the file map from `config`, expanding glob patterns and relative paths.
@@ -454,7 +526,7 @@ pub type FileMap = IndexMap<PathBuf, Vec<FileChange>>;
 pub fn resolve_files_from_config(
     config: &mut config::FinalizedConfig,
     parts: &VersionComponentConfigs,
-    base_dir: Option<&Path>,
+    base_dir: &Path,
 ) -> Result<FileMap, Error> {
     let files = config.files.drain(..);
     let new_files: Vec<_> = files
@@ -472,14 +544,14 @@ pub fn resolve_files_from_config(
             Ok(new_files
                 .into_iter()
                 .map(|file| {
+                    // An absolute path stays as it is written, so `excluded_paths` can name it
+                    // and a setup hook can still change where it leads.
                     if file.is_absolute() {
                         Ok(file)
-                    } else if let Some(base_dir) = base_dir {
+                    } else {
                         let file = base_dir.join(&file);
                         file.canonicalize()
                             .map_err(|source| IoError::new(source, file))
-                    } else {
-                        Ok(file)
                     }
                 })
                 .map(move |file| file.map(|file| (file, file_change.clone()))))

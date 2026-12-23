@@ -7,14 +7,22 @@ use bumpversion::{
     config,
     vcs::{TagAndRevision, VersionControlSystem, git::GitRepository},
 };
+use std::io::Write as _;
 use std::process::ExitCode;
+
+/// Print to stderr.
+///
+/// If that fails, there is nowhere left to report to, and only the exit code tells of the error.
+pub(crate) fn print_error(message: std::fmt::Arguments<'_>) {
+    std::io::stderr().write_fmt(message).ok();
+}
 
 /// Prints a CLI result and returns the corresponding process exit code.
 pub(crate) fn report_result(result: Result<(), Error>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprint!("{}", crate::error::render(&error));
+            print_error(format_args!("{}", crate::error::render(&error)));
             ExitCode::FAILURE
         }
     }
@@ -150,7 +158,7 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
 
     // build resolved file map
     let file_map =
-        bumpversion::files::resolve_files_from_config(&mut config, &components, Some(repo.path()))?;
+        bumpversion::files::resolve_files_from_config(&mut config, &components, repo.path())?;
 
     if options.no_configured_files == Some(true) {
         config.global.excluded_paths = Some(file_map.keys().cloned().collect());
@@ -179,48 +187,37 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
         config_file,
     };
 
-    if let Some(command) = options.command
-        && handle_subcommand(command, &manager).await?
-    {
-        tracing::info!(elapsed = ?start.elapsed(), "done");
-        return Ok(());
-    }
-
-    let bump = if let Some(new_version) = options.new_version.as_deref() {
-        bumpversion::Bump::NewVersion(new_version)
-    } else {
-        let bump = bump.as_deref().ok_or(Error::MissingComponent)?;
-        bumpversion::Bump::Component(bump)
-    };
-
-    manager.bump(bump).await?;
+    run_subcommand(&options, bump.as_deref(), &manager).await?;
+    manager.logger.finish().map_err(Error::Output)?;
 
     tracing::info!(elapsed = ?start.elapsed(), "done");
     Ok(())
 }
 
-async fn handle_subcommand<L>(
-    command: options::SubCommand,
+/// Run the command that `options` name, which is a bump of `component` by default.
+async fn run_subcommand<L>(
+    options: &options::Options,
+    component: Option<&str>,
     manager: &bumpversion::BumpVersion<GitRepository, L>,
-) -> Result<bool, Error>
+) -> Result<(), Error>
 where
     L: bumpversion::logging::Log,
 {
-    match command {
-        options::SubCommand::Show(show_options) => {
-            handle_show(&show_options, manager)?;
-            Ok(true)
+    match &options.command {
+        Some(options::SubCommand::Show(show_options)) => handle_show(show_options, manager)?,
+        Some(options::SubCommand::ShowBump(show_bump_options)) => {
+            handle_show_bump(show_bump_options, manager)?;
         }
-        options::SubCommand::ShowBump(show_bump_options) => {
-            handle_show_bump(&show_bump_options, manager)?;
-            Ok(true)
+        Some(options::SubCommand::Finalize) => manager.finalize().await?,
+        _ => {
+            let bump = match options.new_version.as_deref() {
+                Some(new_version) => bumpversion::Bump::NewVersion(new_version),
+                None => bumpversion::Bump::Component(component.ok_or(Error::MissingComponent)?),
+            };
+            manager.bump(bump).await?;
         }
-        options::SubCommand::Finalize => {
-            manager.finalize().await?;
-            Ok(true)
-        }
-        _ => Ok(false),
     }
+    Ok(())
 }
 
 fn handle_show<VCS, L>(
@@ -273,12 +270,13 @@ where
         .chain(extra_ctx.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .collect();
 
+    let mut stdout = std::io::stdout().lock();
     for variable in &options.variables {
         if let Some(value) = ctx.get(variable.as_str()) {
             if options.variables.len() > 1 {
-                println!("{variable}={value}");
+                writeln!(stdout, "{variable}={value}").map_err(Error::Output)?;
             } else {
-                println!("{value}");
+                writeln!(stdout, "{value}").map_err(Error::Output)?;
             }
         } else {
             // Check if it's a config value
@@ -344,8 +342,9 @@ where
     // Mimic bump-my-version output format
     // It usually prints a list of changes or the new version details.
     // Let's print the basic info for now.
-    println!("old_version={current_version_serialized}");
-    println!("new_version={new_version_serialized}");
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "old_version={current_version_serialized}").map_err(Error::Output)?;
+    writeln!(stdout, "new_version={new_version_serialized}").map_err(Error::Output)?;
 
     Ok(())
 }

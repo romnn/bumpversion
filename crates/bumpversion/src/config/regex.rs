@@ -1,4 +1,4 @@
-use crate::f_string::{MissingArgumentError, PythonFormatString};
+use crate::f_string::{FormatError, PythonFormatString};
 use std::collections::HashMap;
 
 /// Wrapper around [`regex::Regex`] with stable ordering and hashing.
@@ -60,9 +60,9 @@ impl From<regex::Regex> for Regex {
 /// Errors that can occur when formatting a [`RegexTemplate`].
 #[derive(thiserror::Error, Debug, PartialEq)]
 pub enum RegexTemplateError {
-    /// Required template argument is missing.
+    /// A template could not be rendered.
     #[error(transparent)]
-    MissingArgument(#[from] MissingArgumentError),
+    Format(#[from] FormatError),
     /// Regex compilation error.
     #[error(transparent)]
     Regex(#[from] regex::Error),

@@ -7,6 +7,7 @@ use predicates::prelude::*;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 /// The usage line clap prints for `subcommand`.
 ///
@@ -2042,5 +2043,428 @@ fn test_new_version_file_that_cannot_be_staged_stops_the_bump() -> eyre::Result<
             .stderr(predicate::str::contains("VERSION' did not match"));
         assert_eq!(fs::read_to_string(dir.join(version_file))?, "1.2.3\n");
     }
+    Ok(())
+}
+
+/// Every command reads the environment for `{$VAR}` placeholders, so a variable that is not valid
+/// UTF-8 must not crash it.
+#[cfg(unix)]
+#[test]
+fn test_environment_variable_that_is_not_utf8() -> eyre::Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let temp = armed_repo()?;
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(temp.path())
+        .env("LEGACY", OsStr::from_bytes(b"\xff"))
+        .args(["show", "current_version"])
+        .assert()
+        .success()
+        .stdout("1.2.3\n");
+    Ok(())
+}
+
+/// A setting that cannot be used stops the bump before it writes any file, in a dry run too.
+#[test]
+fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
+    let version_file = r#"files = [{ filename = "VERSION" }]"#;
+    for (settings, error) in [
+        (
+            formatdoc! {r#"
+                message = "release {{now:%Q}}"
+                {version_file}"#},
+            r#"invalid date format in "now:%Q""#,
+        ),
+        (
+            formatdoc! {r#"
+                tag_message = "{{unknown}}"
+                {version_file}"#},
+            r#"missing argument "unknown""#,
+        ),
+        (
+            formatdoc! {r#"
+                commit_args = "--trailer 'Reviewed"
+                {version_file}"#},
+            "commit_args has an unclosed quote",
+        ),
+        // The second file fails, after the first one was read without a problem.
+        (
+            r#"files = [{ filename = "VERSION" }, { filename = "OTHER", replace = "{unknown}" }]"#
+                .to_string(),
+            r#"missing argument "unknown""#,
+        ),
+    ] {
+        let temp = repo_with(
+            ".bumpversion.toml",
+            &formatdoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2.3"
+                commit = true
+                tag = true
+                {settings}
+            "#},
+        )?;
+        let dir = temp.path();
+        fs::write(dir.join("VERSION"), "1.2.3\n")?;
+        fs::write(dir.join("OTHER"), "1.2.3\n")?;
+        git_commit_all(dir)?;
+        let head = git_stdout(dir, &["rev-parse", "HEAD"])?;
+
+        for args in [vec!["patch"], vec!["--dry-run", "patch"]] {
+            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                .current_dir(dir)
+                .args(args)
+                .assert()
+                .code(1)
+                .stderr(predicate::str::contains(error));
+            assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+            assert_eq!(git_stdout(dir, &["rev-parse", "HEAD"])?, head);
+            assert_eq!(git_stdout(dir, &["tag"])?, "");
+        }
+    }
+    Ok(())
+}
+
+/// The changes for a file and for a symlink to it add up, also when it is the config file.
+#[cfg(unix)]
+#[test]
+fn test_changes_to_a_file_and_its_symlink_add_up() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let link = dir.join("link.toml");
+    std::os::unix::fs::symlink("pyproject.toml", &link)?;
+    fs::write(
+        dir.join("pyproject.toml"),
+        formatdoc! {r#"
+            [project]
+            version = "1.2.3"
+            release = "v1.2.3"
+
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+
+            [[tool.bumpversion.files]]
+            filename = "{link}"
+            search = "\nversion = \"{{current_version}}\""
+            replace = "\nversion = \"{{new_version}}\""
+
+            [[tool.bumpversion.files]]
+            filename = "pyproject.toml"
+            search = "v{{current_version}}"
+            replace = "v{{new_version}}"
+        "#, link = link.display()},
+    )?;
+    git_init(dir)?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+
+    let committed = git_stdout(dir, &["show", "HEAD:pyproject.toml"])?;
+    assert_eq!(committed.matches("1.2.4").count(), 3, "{committed}");
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    Ok(())
+}
+
+/// Run `bumpversion` with `args` in `dir` and return its report without colors.
+fn report(dir: &Path, args: &[&str]) -> eyre::Result<String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["--color", "never", "--allow-dirty", "-v"])
+        .args(args)
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+/// The entries for one file change it one after the other, in the order of the config.
+/// The report has one block for each file: the configured files by path, then the config file.
+/// A dry run reports the same changes and writes none of them.
+#[test]
+fn test_changes_to_one_file_add_up_in_config_order() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let config = formatdoc! {r#"
+        [tool.bumpversion]
+        current_version = "1.2.3"
+
+        [[tool.bumpversion.files]]
+        filename = "VERSION"
+
+        # A second path to the file, with a search that matches only what the entry above leaves.
+        [[tool.bumpversion.files]]
+        filename = '{version_file}'
+        search = "version {{new_version}}"
+        replace = "release {{new_version}}"
+
+        [[tool.bumpversion.files]]
+        filename = "UNCHANGED"
+    "#, version_file = dir.join("tools").join("..").join("VERSION").display()};
+    fs::write(dir.join(".bumpversion.toml"), &config)?;
+    fs::create_dir(dir.join("tools"))?;
+    fs::write(dir.join("VERSION"), "version 1.2.3\n")?;
+    fs::write(dir.join("UNCHANGED"), "no version\n")?;
+    git_init(dir)?;
+    let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    fs::File::options()
+        .write(true)
+        .open(dir.join("UNCHANGED"))?
+        .set_modified(long_ago)?;
+
+    let dry_run = report(dir, &["--dry-run", "patch"])?;
+    assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "version 1.2.3\n");
+    assert_eq!(fs::read_to_string(dir.join(".bumpversion.toml"))?, config);
+
+    let bump = report(dir, &["patch"])?;
+    assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "release 1.2.4\n");
+    let bumped_config = fs::read_to_string(dir.join(".bumpversion.toml"))?;
+    assert!(bumped_config.contains(r#"current_version = "1.2.4""#));
+    // A file without a change is not written.
+    assert_eq!(fs::metadata(dir.join("UNCHANGED"))?.modified()?, long_ago);
+
+    assert_eq!(dry_run.replace(" [DRY-RUN] ", ""), bump);
+    let blocks: Vec<&str> = bump
+        .lines()
+        .filter_map(|line| line.strip_prefix('[')?.strip_suffix(']'))
+        .filter_map(|heading| Path::new(heading).file_name()?.to_str())
+        .collect();
+    assert_eq!(
+        blocks,
+        [
+            "current version",
+            "new version",
+            "UNCHANGED",
+            "VERSION",
+            ".bumpversion.toml"
+        ]
+    );
+    Ok(())
+}
+
+/// `excluded_paths` and `--no-configured-files` select a file by the path that its entry spells,
+/// which for a symlink is not the path of its target.
+#[cfg(unix)]
+#[test]
+fn test_files_are_selected_by_the_path_of_their_entry() -> eyre::Result<()> {
+    for (excluded, args, version) in [
+        ("link", vec!["patch"], "1.2.3\n"),
+        ("VERSION", vec!["patch"], "1.2.4\n"),
+        ("VERSION", vec!["--no-configured-files", "patch"], "1.2.3\n"),
+    ] {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        fs::write(dir.join("VERSION"), "1.2.3\n")?;
+        std::os::unix::fs::symlink("VERSION", dir.join("link"))?;
+        fs::write(
+            dir.join(".bumpversion.toml"),
+            formatdoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2.3"
+                excluded_paths = ["{excluded}"]
+
+                [[tool.bumpversion.files]]
+                filename = "{link}"
+            "#,
+                excluded = dir.join(excluded).display(),
+                link = dir.join("link").display(),
+            },
+        )?;
+        git_init(dir)?;
+
+        report(dir, &args)?;
+
+        assert_eq!(fs::read_to_string(dir.join("VERSION"))?, version);
+        let config = fs::read_to_string(dir.join(".bumpversion.toml"))?;
+        assert!(config.contains(r#"current_version = "1.2.4""#));
+    }
+    Ok(())
+}
+
+/// A setup hook can repoint a symlink on the way to a version file.
+/// The bump rewrites the file that the path leads to after the hook.
+#[cfg(unix)]
+#[test]
+fn test_version_file_is_resolved_after_the_setup_hooks() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    for release in ["old", "new"] {
+        fs::create_dir(dir.join(release))?;
+        fs::write(dir.join(release).join("VERSION"), "1.2.3\n")?;
+    }
+    std::os::unix::fs::symlink("old", dir.join("current"))?;
+    fs::write(
+        dir.join(".bumpversion.toml"),
+        formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            setup_hooks = ["ln -sfn new current"]
+
+            [[tool.bumpversion.files]]
+            filename = "{file}"
+        "#, file = dir.join("current/VERSION").display()},
+    )?;
+    git_init(dir)?;
+
+    bump_patch_allow_dirty(dir);
+
+    assert_eq!(fs::read_to_string(dir.join("old/VERSION"))?, "1.2.3\n");
+    assert_eq!(fs::read_to_string(dir.join("new/VERSION"))?, "1.2.4\n");
+    Ok(())
+}
+
+/// A missing version file stops the bump before it writes, unless `ignore_missing_files` allows it.
+/// A directory in its place is not taken for a missing file.
+#[test]
+fn test_missing_version_file_stops_the_bump_before_it_writes() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let other = dir.join("OTHER");
+    fs::write(
+        dir.join(".bumpversion.toml"),
+        formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+
+            [[tool.bumpversion.files]]
+            filename = '{other}'
+        "#, other = other.display()},
+    )?;
+    fs::write(dir.join("VERSION"), "1.2.3\n")?;
+    git_init(dir)?;
+    let bump = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["patch", "--allow-dirty"])
+            .args(args)
+            .assert()
+    };
+
+    bump(&[])
+        .failure()
+        .stderr(predicate::str::contains("OTHER does not exist"));
+    assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.3\n");
+
+    fs::create_dir(&other)?;
+    bump(&["--ignore-missing-files"])
+        .failure()
+        .stderr(predicate::str::contains("OTHER is not a regular file"));
+    assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.3\n");
+    fs::remove_dir(&other)?;
+
+    bump(&["--ignore-missing-files"]).success();
+    assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.4\n");
+    Ok(())
+}
+
+/// A file that cannot be written stops the bump before it writes the ones before it.
+#[test]
+fn test_read_only_file_stops_the_bump_before_it_writes() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            files = [{ filename = "A" }, { filename = "B" }]
+        "#},
+    )?;
+    let dir = temp.path();
+    fs::write(dir.join("A"), "1.2.3\n")?;
+    fs::write(dir.join("B"), "1.2.3\n")?;
+    let mut permissions = fs::metadata(dir.join("B"))?.permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(dir.join("B"), permissions)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["patch", "--allow-dirty"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("io error for"));
+    assert_eq!(fs::read_to_string(dir.join("A"))?, "1.2.3\n");
+    Ok(())
+}
+
+/// A glob can match a named pipe, and opening one would wait for a writer forever.
+#[cfg(unix)]
+#[test]
+fn test_named_pipe_is_an_error_and_is_not_opened() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+
+            [[tool.bumpversion.files]]
+            glob = "versions/*"
+        "#},
+    )?;
+    let dir = temp.path();
+    fs::create_dir(dir.join("versions"))?;
+    fs::write(dir.join("versions/a"), "1.2.3\n")?;
+    let mkfifo = std::process::Command::new("mkfifo")
+        .arg(dir.join("versions/pipe"))
+        .status()?;
+    assert!(mkfifo.success());
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["patch", "--allow-dirty"])
+        .timeout(Duration::from_secs(30))
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("pipe is not a regular file"));
+    assert_eq!(fs::read_to_string(dir.join("versions/a"))?, "1.2.3\n");
+    Ok(())
+}
+
+/// A report that cannot be printed does not stop the bump, but the command fails and says so.
+#[cfg(target_os = "linux")]
+#[test]
+fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
+    let temp = armed_repo()?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+    let full = || fs::OpenOptions::new().write(true).open("/dev/full");
+
+    for args in [
+        vec!["--help"],
+        vec!["--version"],
+        vec!["show", "current_version"],
+        vec!["-v", "patch"],
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(&args)
+            .stdout(full()?)
+            .output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
+        assert!(
+            stderr.contains("could not write to standard output"),
+            "{args:?}: {stderr}"
+        );
+    }
+    assert_eq!(git_stdout(dir, &["show", "v1.2.4:VERSION"])?, "1.2.4");
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+
+    // The exit code still reports an error that cannot be printed either.
+    fs::write(dir.join(".bumpversion.toml"), "[tool.bumpversion")?;
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["show", "current_version"])
+        .stderr(full()?)
+        .status()?;
+    assert_eq!(status.code(), Some(1));
     Ok(())
 }

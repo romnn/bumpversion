@@ -9,9 +9,14 @@ use std::collections::HashMap;
 /// A mapping of variable names to their string values.
 pub type Env = HashMap<String, String>;
 
-/// Return a dict of the environment with keys prefixed with `$`
+/// The environment variables, with their names prefixed with `$`.
+///
+/// A variable that is not valid UTF-8 cannot be used in a template and is left out.
 fn prefixed_env() -> impl Iterator<Item = (String, String)> {
-    std::env::vars().map(|(k, v)| (format!("${k}"), v))
+    std::env::vars_os().filter_map(|(name, value)| {
+        let name = name.into_string().ok()?;
+        Some((format!("${name}"), value.into_string().ok()?))
+    })
 }
 
 /// The default context for rendering messages and tags

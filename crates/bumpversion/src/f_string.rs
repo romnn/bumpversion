@@ -340,10 +340,16 @@ impl std::str::FromStr for PythonFormatString {
     }
 }
 
-/// Error returned when a required placeholder is missing during formatting.
+/// Errors that can occur when a format string is rendered.
 #[derive(thiserror::Error, Debug, PartialEq, Eq, PartialOrd, Hash)]
-#[error("missing argument {0:?}")]
-pub struct MissingArgumentError(String);
+pub enum FormatError {
+    /// A placeholder has no value.
+    #[error("missing argument {0:?}")]
+    MissingArgument(String),
+    /// A placeholder such as `{now:%Q}` has a date format that is not valid.
+    #[error("invalid date format in {0:?}")]
+    InvalidDateFormat(String),
+}
 
 impl PythonFormatString {
     /// Parse a Python-style format string.
@@ -362,47 +368,41 @@ impl PythonFormatString {
     ///
     /// # Errors
     ///
-    /// Returns [`MissingArgumentError`] when `strict` is `true` and a placeholder has no
-    /// corresponding value.
-    pub fn format<K, V>(
-        &self,
-        values: &HashMap<K, V>,
-        strict: bool,
-    ) -> Result<String, MissingArgumentError>
+    /// Returns [`FormatError::MissingArgument`] when `strict` is `true` and a placeholder has no
+    /// corresponding value, and [`FormatError::InvalidDateFormat`] when a date cannot be rendered.
+    pub fn format<K, V>(&self, values: &HashMap<K, V>, strict: bool) -> Result<String, FormatError>
     where
         K: std::borrow::Borrow<str>,
         K: std::hash::Hash + Eq,
         V: AsRef<str>,
     {
-        self.0.iter().try_fold(String::new(), |mut acc, value| {
-            let value = match value {
-                Value::Argument(arg) => {
-                    let as_timestamp = || {
-                        // try to parse as timestamp of format "utcnow:%Y-%m-%dT%H:%M:%SZ"
-                        arg.split_once(':').and_then(|(arg, format)| {
-                            values.get(arg).and_then(|value| {
-                                let timestamp =
-                                    chrono::DateTime::parse_from_rfc3339(value.as_ref()).ok()?;
-                                Some(timestamp.format(format).to_string())
-                            })
-                        })
-                    };
-                    let value = values
-                        .get(arg)
-                        .map(|value| value.as_ref().to_string())
-                        .or_else(as_timestamp);
+        use std::fmt::Write as _;
 
-                    match value {
-                        Some(value) => Ok(value),
-                        None if strict => Err(MissingArgumentError(arg.clone())),
-                        None => Ok(String::new()),
+        let mut formatted = String::new();
+        for value in &self.0 {
+            match value {
+                Value::String(literal) => formatted.push_str(literal),
+                Value::Argument(arg) => {
+                    // The argument can be a date with a format, such as `utcnow:%Y-%m-%d`.
+                    let as_date = || {
+                        let (name, format) = arg.split_once(':')?;
+                        let value = values.get(name)?;
+                        let date = chrono::DateTime::parse_from_rfc3339(value.as_ref()).ok()?;
+                        Some(date.format(format))
+                    };
+                    if let Some(value) = values.get(arg.as_str()) {
+                        formatted.push_str(value.as_ref());
+                    } else if let Some(date) = as_date() {
+                        // chrono reports an invalid format as a failure to display the date.
+                        write!(formatted, "{date}")
+                            .map_err(|_| FormatError::InvalidDateFormat(arg.clone()))?;
+                    } else if strict {
+                        return Err(FormatError::MissingArgument(arg.clone()));
                     }
                 }
-                Value::String(s) => Ok(s.clone()),
-            }?;
-            acc.push_str(&value);
-            Ok(acc)
-        })
+            }
+        }
+        Ok(formatted)
     }
 
     /// Iterate over all placeholder argument names in this format string.
@@ -561,7 +561,7 @@ mod tests {
                 .collect::<HashMap<&str, &str>>(),
                 strict
             ),
-            Err(super::MissingArgumentError("$value1".to_string())),
+            Err(super::FormatError::MissingArgument("$value1".to_string())),
         );
         Ok(())
     }
