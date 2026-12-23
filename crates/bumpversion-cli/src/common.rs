@@ -7,7 +7,6 @@ use bumpversion::{
     config,
     vcs::{TagAndRevision, VersionControlSystem, git::GitRepository},
 };
-use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Prints a CLI result and returns the corresponding process exit code.
@@ -42,17 +41,24 @@ async fn check_is_dirty(
     Ok(())
 }
 
-/// Resolve `--config-file` against the current directory, or return `None` if it is not a file.
+/// Return the config file if the release rewrites and commits it.
 ///
-/// The directory is canonical, so the path can be compared with the canonical repository path.
-/// The file name stays as given, because it decides the format.
-fn resolve_config_file(path: &Path) -> Option<PathBuf> {
-    if !path.is_file() {
-        return None;
+/// A config outside the repository only supplies settings.
+///
+/// # Errors
+/// Returns [`Error::Git`] if git cannot tell which repository a directory is in.
+async fn release_config_file(
+    repo: &GitRepository,
+    config_file: config::ConfigFile,
+) -> Result<Option<config::ConfigFile>, Error> {
+    if repo.contains(&config_file.path).await? {
+        return Ok(Some(config_file));
     }
-    let path = std::path::absolute(path).ok()?;
-    let dir = path.parent()?.canonicalize().ok()?;
-    Some(dir.join(path.file_name()?))
+    tracing::warn!(
+        "config file {} is outside of the repository and will not be modified",
+        config_file.path.display()
+    );
+    Ok(None)
 }
 
 /// Entry point for the `bumpversion` CLI.
@@ -75,10 +81,8 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
     // `--config-file` is relative to the directory the command runs in, so it is resolved before
     // `--dir` changes that directory.
     let config_file = match &options.config_file {
-        Some(path) => Some(
-            resolve_config_file(path)
-                .ok_or_else(|| Error::ConfigFileNotFound { path: path.clone() })?,
-        ),
+        Some(path) if path.is_file() => Some(std::path::absolute(path).map_err(Error::CurrentDir)?),
+        Some(path) => return Err(Error::ConfigFileNotFound { path: path.clone() }),
         None => None,
     };
 
@@ -98,7 +102,7 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
     let printer = bumpversion::diagnostics::Printer::stderr(color_choice.into());
 
     let cli_overrides = options::global_cli_config(&options)?;
-    let (config_file_path, mut config) =
+    let (config_file, mut config) =
         bumpversion::find_config(&dir, config_file.as_deref(), &cli_overrides, &printer)
             .await?
             .ok_or_else(|| match &config_file {
@@ -137,9 +141,12 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
         Some(options::SubCommand::Show(_) | options::SubCommand::ShowBump(_))
     );
 
-    if !is_read_only_command {
+    let config_file = if is_read_only_command {
+        None
+    } else {
         check_is_dirty(&repo, &config).await?;
-    }
+        release_config_file(&repo, config_file).await?
+    };
 
     // build resolved file map
     let file_map =
@@ -169,7 +176,7 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
         tag_and_revision: TagAndRevision { tag, revision },
         file_map,
         components,
-        config_file: Some(config_file_path),
+        config_file,
     };
 
     if let Some(command) = options.command

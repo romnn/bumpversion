@@ -17,7 +17,7 @@ glob = "packages/*/package.json"
 ```
 
 An entry names exactly one of `filename` or `glob`. Naming both, or neither, is a configuration error,
-and the run fails. The config file is always rewritten and committed, so it is never listed.
+and the run fails. The config file is rewritten and committed on its own, so it is never listed.
 
 ## What gets replaced
 

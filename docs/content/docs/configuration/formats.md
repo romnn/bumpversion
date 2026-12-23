@@ -45,6 +45,10 @@ the directory you run the command in, also with `--dir`. The format follows the 
 - `pyproject.toml` and `setup.cfg` are read in their own layouts;
 - any other name is read as TOML, with a `[tool.bumpversion]` table.
 
+The file is rewritten and committed like a config that was found by searching. A symlink stands for the
+file it points to. A file outside the Git repository only supplies settings: a warning says so, and its
+`current_version` stays as it is.
+
 Two mistakes fail the run:
 
 - **A path that does not exist** fails with `config file <path> does not exist`.

@@ -1701,3 +1701,107 @@ fn test_commit_all_flags_and_allow_dirty() -> eyre::Result<()> {
         .success();
     Ok(())
 }
+
+/// A config outside the repository supplies settings, and is neither rewritten nor staged.
+/// With no other file to stage, an unrelated change stays out of the commit too.
+#[test]
+fn test_config_outside_the_repository_is_left_alone() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let shared = indoc! {r#"
+        [tool.bumpversion]
+        current_version = "1.2.3"
+        commit = true
+        allow_dirty = true
+        commit_args = "--allow-empty"
+    "#};
+    fs::write(temp.path().join("shared.toml"), shared)?;
+    let dir = temp.path().join("project");
+    fs::create_dir(&dir)?;
+    fs::write(dir.join("notes.txt"), "notes\n")?;
+    git_init(&dir)?;
+    git_commit_all(&dir)?;
+    fs::write(dir.join("notes.txt"), "changed\n")?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(&dir)
+        .args(["--config-file", "../shared.toml", "patch"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("outside of the repository"));
+
+    assert_eq!(fs::read_to_string(temp.path().join("shared.toml"))?, shared);
+    assert_eq!(
+        git_stdout(&dir, &["log", "-1", "--format=%s"])?,
+        "Bump version: 1.2.3 → 1.2.4"
+    );
+    assert_eq!(release_commit_changes(&dir)?, Vec::<String>::new());
+    assert_eq!(git_stdout(&dir, &["status", "--short"])?, "M notes.txt");
+    Ok(())
+}
+
+/// `--dir` names a directory of the repository, and a config elsewhere in the repository still
+/// belongs to the release.
+#[test]
+fn test_config_above_dir_is_bumped() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    fs::create_dir_all(dir.join("packages/widget"))?;
+    fs::write(dir.join("packages/widget/VERSION"), "1.2.3\n")?;
+    fs::write(
+        dir.join("release.toml"),
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
+    )?;
+    git_init(dir)?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["--dir", "packages/widget"])
+        .args(["--config-file", "release.toml", "patch"])
+        .assert()
+        .success();
+
+    assert_eq!(
+        release_commit_changes(dir)?,
+        ["M\tpackages/widget/VERSION", "M\trelease.toml"]
+    );
+    Ok(())
+}
+
+/// A symlinked config is the file it points to: that file is rewritten and committed.
+/// Its format still follows from the name of the link.
+#[cfg(unix)]
+#[test]
+fn test_symlinked_config_commits_its_target() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    fs::create_dir(dir.join("settings"))?;
+    fs::write(
+        dir.join("settings/release.conf"),
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+        "#},
+    )?;
+    std::os::unix::fs::symlink("settings/release.conf", dir.join(".bumpversion.toml"))?;
+    git_init(dir)?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+
+    assert_eq!(release_commit_changes(dir)?, ["M\tsettings/release.conf"]);
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    Ok(())
+}
