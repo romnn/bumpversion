@@ -109,15 +109,16 @@ impl Error {
                 BumpError::SetupHook(hook)
                 | BumpError::PreCommitHook(hook)
                 | BumpError::PostCommitHook(hook),
-            ) => match hook {
-                hooks::Error::Command(command) => Some(command),
-                hooks::Error::Shell(_) => None,
-            },
+            ) => {
+                let hooks::Error::Command(command) = hook;
+                Some(command)
+            }
             Self::Bump(
                 BumpError::CheckTracked(git)
                 | BumpError::Add(git)
                 | BumpError::Commit(git)
-                | BumpError::Tag(git),
+                | BumpError::Tag(git)
+                | BumpError::CheckTagName(git),
             )
             | Self::Git(git) => match git {
                 git::Error::CommandFailed(command) => Some(command),

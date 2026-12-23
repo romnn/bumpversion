@@ -135,6 +135,29 @@ where
     VCS: crate::vcs::VersionControlSystem,
     L: crate::logging::Log,
 {
+    /// Check the quoting of all hooks.
+    ///
+    /// The shell would report a mistake too, but for the later stages only after the files have
+    /// been rewritten.
+    ///
+    /// # Errors
+    /// Returns [`BumpError::InvalidHook`] for the first hook with an unclosed quote or a trailing
+    /// backslash.
+    ///
+    /// [`BumpError::InvalidHook`]: crate::BumpError::InvalidHook
+    pub(crate) fn check_hooks(&self) -> Result<(), crate::BumpError<VCS>> {
+        let global = &self.config.global;
+        let hooks = [
+            &global.setup_hooks,
+            &global.pre_commit_hooks,
+            &global.post_commit_hooks,
+        ];
+        for script in hooks.into_iter().flatten() {
+            shlex::split(script).ok_or_else(|| crate::BumpError::InvalidHook(script.clone()))?;
+        }
+        Ok(())
+    }
+
     /// Run the setup hooks
     ///
     /// # Errors
@@ -223,9 +246,6 @@ pub enum Error {
     /// Error running an external command.
     #[error(transparent)]
     Command(#[from] CommandError),
-    /// Failed to parse the hook script into shell tokens.
-    #[error("failed to split shell script {0:?}")]
-    Shell(String),
 }
 
 /// Runs command-line programs using the shell
@@ -234,9 +254,6 @@ async fn run_hook(
     working_dir: &Path,
     env: &HashMap<String, String>,
 ) -> Result<Output, Error> {
-    // Validate the quoting up front so an unbalanced quote is a clear error rather
-    // than a shell syntax failure.
-    shlex::split(script).ok_or_else(|| Error::Shell(script.to_string()))?;
     let mut cmd = Command::new("sh");
     // `sh -c` takes the whole script as one argument. Passing the split tokens
     // instead made only the first word the script and turned the rest into

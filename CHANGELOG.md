@@ -14,4 +14,4 @@
 - **A new file that is named in both `[[files]]` and `additional_files` is committed.** The bump used to refuse it.
 - **An environment variable that is not valid UTF-8 no longer crashes every command.**
 - **An invalid date format in a template and output that cannot be printed are reported as errors.** They used to panic or to be ignored. A bump finishes before it reports that its output is incomplete.
-- **A template that cannot be rendered stops the bump before it rewrites a file.** That covers `message`, `tag_name`, `tag_message` and the `search` and `replace` of every file. A `commit_args` with an unclosed quote does the same and is no longer ignored.
+- **A setting that cannot be used stops the bump before it rewrites a file.** That covers every template, an unclosed quote in a hook or in `commit_args`, which used to be ignored, a pattern in `additional_files` and a `tag_name` that git does not accept.

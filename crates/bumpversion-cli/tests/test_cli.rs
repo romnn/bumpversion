@@ -2087,6 +2087,24 @@ fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
                 {version_file}"#},
             "commit_args has an unclosed quote",
         ),
+        (
+            formatdoc! {r#"
+                tag_name = "release {{new_version}}"
+                {version_file}"#},
+            r#"tag_name renders to "release 1.2.4""#,
+        ),
+        (
+            formatdoc! {r#"
+                additional_files = ["docs/*["]
+                {version_file}"#},
+            "failed to resolve additional_files",
+        ),
+        (
+            formatdoc! {r#"
+                post_commit_hooks = ["echo 'released"]
+                {version_file}"#},
+            "hook has an unclosed quote",
+        ),
         // The second file fails, after the first one was read without a problem.
         (
             r#"files = [{ filename = "VERSION" }, { filename = "OTHER", replace = "{unknown}" }]"#

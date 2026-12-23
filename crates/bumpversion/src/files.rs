@@ -432,6 +432,20 @@ fn literal_glob_prefix(base_dir: &Path) -> PathBuf {
     prefix
 }
 
+/// Check the patterns among the `additional_files` entries.
+///
+/// They are expanded only after the files have been rewritten, because a hook may create matches.
+///
+/// # Errors
+///
+/// Returns [`GlobError::Pattern`] for the first pattern that is invalid.
+pub fn check_additional_files(entries: &[PathBuf]) -> Result<(), GlobError> {
+    for entry in entries.iter().filter(|entry| is_glob_pattern(entry)) {
+        glob::Pattern::new(&entry.to_string_lossy())?;
+    }
+    Ok(())
+}
+
 /// Resolve the `additional_files` entries to the paths staged with the release commit.
 ///
 /// An entry with glob characters is expanded relative to `base_dir`.
