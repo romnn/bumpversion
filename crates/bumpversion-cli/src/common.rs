@@ -42,24 +42,17 @@ async fn check_is_dirty(
     Ok(())
 }
 
-/// Resolve `--config-file` against the current directory.
+/// Resolve `--config-file` against the current directory, or return `None` if it is not a file.
 ///
 /// The directory is canonical, so the path can be compared with the canonical repository path.
-/// The file name stays as given: it decides the format, and git tracks a symlink by its own name.
-///
-/// # Errors
-/// Returns [`Error::ConfigFileNotFound`] if `path` does not name a file.
-fn resolve_config_file(path: &Path) -> Result<PathBuf, Error> {
-    let resolve = || {
-        let path = std::path::absolute(path).ok()?;
-        Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
-    };
-    path.is_file()
-        .then(resolve)
-        .flatten()
-        .ok_or_else(|| Error::ConfigFileNotFound {
-            path: path.to_path_buf(),
-        })
+/// The file name stays as given, because it decides the format.
+fn resolve_config_file(path: &Path) -> Option<PathBuf> {
+    if !path.is_file() {
+        return None;
+    }
+    let path = std::path::absolute(path).ok()?;
+    let dir = path.parent()?.canonicalize().ok()?;
+    Some(dir.join(path.file_name()?))
 }
 
 /// Entry point for the `bumpversion` CLI.
@@ -79,12 +72,15 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
     colored::control::set_override(use_color);
     console::set_colors_enabled(use_color);
 
-    // A shell path is relative to the directory the user runs in, so this comes before `--dir`.
-    let config_file = options
-        .config_file
-        .as_deref()
-        .map(resolve_config_file)
-        .transpose()?;
+    // `--config-file` is relative to the directory the command runs in, so it is resolved before
+    // `--dir` changes that directory.
+    let config_file = match &options.config_file {
+        Some(path) => Some(
+            resolve_config_file(path)
+                .ok_or_else(|| Error::ConfigFileNotFound { path: path.clone() })?,
+        ),
+        None => None,
+    };
 
     // Like `git -C`: every relative path from here on, such as a glob in the config, is relative to
     // the directory `--dir` names.
