@@ -221,6 +221,85 @@ fn test_config_file_flag_selects_the_file() -> eyre::Result<()> {
     Ok(())
 }
 
+/// A relative `--config-file` is rewritten and committed like a discovered config.
+#[test]
+fn test_relative_config_file_is_bumped() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    fs::create_dir(dir.join("release"))?;
+    fs::write(
+        dir.join("release/config.toml"),
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
+    )?;
+    fs::write(dir.join("VERSION"), "1.2.3\n")?;
+    git_init(dir)?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["--config-file", "release/config.toml", "patch"])
+        .assert()
+        .success();
+
+    assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.4\n");
+    assert!(
+        fs::read_to_string(dir.join("release/config.toml"))?
+            .contains(r#"current_version = "1.2.4""#)
+    );
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    Ok(())
+}
+
+/// With `--dir`, globs and their exclusions are relative to that directory, while `--config-file`
+/// stays relative to the directory the command runs in.
+#[test]
+fn test_dir_is_the_base_of_globs() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("project");
+    for package in ["a", "b", "internal"] {
+        let package = project.join("packages").join(package);
+        fs::create_dir_all(&package)?;
+        fs::write(package.join("VERSION"), "1.2.3\n")?;
+    }
+    fs::write(
+        project.join("release.toml"),
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+
+            [[tool.bumpversion.files]]
+            glob = "packages/*/VERSION"
+            glob_exclude = ["packages/internal/VERSION"]
+        "#},
+    )?;
+    git_init(&project)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(temp.path())
+        .args(["--dir", "project", "--config-file", "project/release.toml"])
+        .arg("patch")
+        .assert()
+        .success();
+
+    for (package, version) in [("a", "1.2.4\n"), ("b", "1.2.4\n"), ("internal", "1.2.3\n")] {
+        assert_eq!(
+            fs::read_to_string(project.join("packages").join(package).join("VERSION"))?,
+            version,
+        );
+    }
+    assert!(
+        fs::read_to_string(project.join("release.toml"))?.contains(r#"current_version = "1.2.4""#)
+    );
+    Ok(())
+}
+
 /// A path that does not exist must be reported, not silently fall back to
 /// discovery.
 #[test]

@@ -7,6 +7,7 @@ use bumpversion::{
     config,
     vcs::{TagAndRevision, VersionControlSystem, git::GitRepository},
 };
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Prints a CLI result and returns the corresponding process exit code.
@@ -41,6 +42,19 @@ async fn check_is_dirty(
     Ok(())
 }
 
+/// Resolve `--config-file` against the current directory, or return `None` if it is not a file.
+///
+/// The directory is canonical, so the path can be compared with the canonical repository path.
+/// The file name stays as given, because it decides the format.
+fn resolve_config_file(path: &Path) -> Option<PathBuf> {
+    if !path.is_file() {
+        return None;
+    }
+    let path = std::path::absolute(path).ok()?;
+    let dir = path.parent()?.canonicalize().ok()?;
+    Some(dir.join(path.file_name()?))
+}
+
 /// Entry point for the `bumpversion` CLI.
 ///
 /// Processes command-line `options`, loads the project config, and performs the bump.
@@ -58,35 +72,37 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
     colored::control::set_override(use_color);
     console::set_colors_enabled(use_color);
 
-    let cwd = std::env::current_dir().map_err(Error::CurrentDir)?;
-    let dir = options.dir.as_deref().unwrap_or(&cwd);
-    let dir = dir.canonicalize().map_err(|source| Error::ResolveDir {
-        path: dir.to_path_buf(),
-        source,
-    })?;
+    // `--config-file` is relative to the directory the command runs in, so it is resolved before
+    // `--dir` changes that directory.
+    let config_file = match &options.config_file {
+        Some(path) => Some(
+            resolve_config_file(path)
+                .ok_or_else(|| Error::ConfigFileNotFound { path: path.clone() })?,
+        ),
+        None => None,
+    };
+
+    // Like `git -C`: every relative path from here on, such as a glob in the config, is relative to
+    // the directory `--dir` names.
+    if let Some(dir) = &options.dir {
+        std::env::set_current_dir(dir).map_err(|source| Error::ResolveDir {
+            path: dir.clone(),
+            source,
+        })?;
+    }
+    let dir = std::env::current_dir()
+        .and_then(|dir| dir.canonicalize())
+        .map_err(Error::CurrentDir)?;
     let repo = GitRepository::open(&dir)?;
 
     let printer = bumpversion::diagnostics::Printer::stderr(color_choice.into());
 
     let cli_overrides = options::global_cli_config(&options)?;
-    // An explicitly named config file is resolved relative to the working
-    // directory, not `--dir`, so `--dir sub --config-file my.toml` behaves the way
-    // a shell path does.
-    let config_file = options.config_file.as_deref();
-    if let Some(path) = config_file
-        && !path.is_file()
-    {
-        return Err(Error::ConfigFileNotFound {
-            path: path.to_path_buf(),
-        });
-    }
     let (config_file_path, mut config) =
-        bumpversion::find_config(&dir, config_file, &cli_overrides, &printer)
+        bumpversion::find_config(&dir, config_file.as_deref(), &cli_overrides, &printer)
             .await?
-            .ok_or_else(|| match config_file {
-                Some(path) => Error::ConfigFileEmpty {
-                    path: path.to_path_buf(),
-                },
+            .ok_or_else(|| match &config_file {
+                Some(path) => Error::ConfigFileEmpty { path: path.clone() },
                 None => Error::ConfigNotFound { dir: dir.clone() },
             })?;
 
