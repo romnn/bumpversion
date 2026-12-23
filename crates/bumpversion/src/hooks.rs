@@ -139,7 +139,10 @@ where
     ///
     /// # Errors
     /// When one of the user-provided setup hooks exits with a non-zero exit code.
-    pub async fn run_setup_hooks(&self, current_version: Option<&Version>) -> Result<(), Error> {
+    pub async fn run_setup_hooks(
+        &self,
+        current_version: Option<&Version>,
+    ) -> Result<(), CommandError> {
         let env = setup_hook_env(&self.tag_and_revision, current_version);
 
         let setup_hooks = &self.config.global.setup_hooks;
@@ -164,7 +167,7 @@ where
         new_version: Option<&Version>,
         new_version_serialized: &str,
         new_version_tag: Option<&str>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), CommandError> {
         let env = pre_and_post_commit_hook_env(
             &self.tag_and_revision,
             current_version,
@@ -195,7 +198,7 @@ where
         new_version: Option<&Version>,
         new_version_serialized: &str,
         new_version_tag: Option<&str>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), CommandError> {
         let env = pre_and_post_commit_hook_env(
             &self.tag_and_revision,
             current_version,
@@ -217,26 +220,12 @@ where
     }
 }
 
-/// Errors that can occur during hook execution.
-#[derive(thiserror::Error, Debug)]
-pub enum Error {
-    /// Error running an external command.
-    #[error(transparent)]
-    Command(#[from] CommandError),
-    /// Failed to parse the hook script into shell tokens.
-    #[error("failed to split shell script {0:?}")]
-    Shell(String),
-}
-
 /// Runs command-line programs using the shell
 async fn run_hook(
     script: &str,
     working_dir: &Path,
     env: &HashMap<String, String>,
-) -> Result<Output, Error> {
-    // Validate the quoting up front so an unbalanced quote is a clear error rather
-    // than a shell syntax failure.
-    shlex::split(script).ok_or_else(|| Error::Shell(script.to_string()))?;
+) -> Result<Output, CommandError> {
     let mut cmd = Command::new("sh");
     // `sh -c` takes the whole script as one argument. Passing the split tokens
     // instead made only the first word the script and turned the rest into
@@ -255,7 +244,7 @@ async fn run_hooks(
     working_dir: &Path,
     env: impl Iterator<Item = (String, String)>,
     dry_run: bool,
-) -> Result<(), Error> {
+) -> Result<(), CommandError> {
     let env = env.collect();
     for script in hooks {
         if dry_run {

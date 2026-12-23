@@ -86,6 +86,9 @@ pub trait VersionControlSystem {
     where
         P: AsRef<std::ffi::OsStr>;
 
+    /// Whether `name` can be the name of a tag.
+    fn is_valid_tag_name(&self, name: &str) -> impl Future<Output = Result<bool, Self::Error>>;
+
     /// Fail unless every one of `files` is tracked, or new and not ignored.
     fn check_not_ignored<P>(
         &self,

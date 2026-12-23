@@ -245,13 +245,13 @@ where
     EmptyVersion,
     /// A configured setup hook failed.
     #[error("setup hook failed")]
-    SetupHook(#[source] crate::hooks::Error),
+    SetupHook(#[source] command::Error),
     /// A configured pre-commit hook failed.
     #[error("pre-commit hook failed")]
-    PreCommitHook(#[source] crate::hooks::Error),
+    PreCommitHook(#[source] command::Error),
     /// A configured post-commit hook failed.
     #[error("post-commit hook failed")]
-    PostCommitHook(#[source] crate::hooks::Error),
+    PostCommitHook(#[source] command::Error),
     /// An error occurred while bumping the version component.
     #[error("failed to bump version")]
     Bump(#[from] crate::version::BumpError),
@@ -264,6 +264,12 @@ where
     /// A template could not be rendered.
     #[error(transparent)]
     Format(#[from] f_string::FormatError),
+    /// The tag name could not be checked.
+    #[error("failed to check the tag name")]
+    CheckTagName(#[source] VCS::Error),
+    /// Git does not accept the rendered `tag_name`.
+    #[error("tag_name renders to {0:?}, which is not a valid tag name")]
+    InvalidTagName(String),
     /// `commit_args` cannot be split like a shell command line.
     #[error("commit_args has an unclosed quote or a trailing backslash: {0}")]
     InvalidCommitArgs(String),
@@ -392,20 +398,25 @@ where
         self.repo.check_tracked(others).await
     }
 
+    /// The `additional_files` entries, which only a commit stages.
+    fn additional_entries(&self) -> &[PathBuf] {
+        let global = &self.config.global;
+        let entries = global.additional_files.as_deref();
+        entries.filter(|_| global.commit).unwrap_or_default()
+    }
+
     fn additional_files(&self) -> Result<Vec<PathBuf>, BumpError<VCS>> {
-        let entries = self
-            .config
-            .global
-            .additional_files
-            .as_deref()
-            .unwrap_or_default();
-        files::resolve_additional_files(entries, self.repo.path())
+        files::resolve_additional_files(self.additional_entries(), self.repo.path())
             .map_err(BumpError::AdditionalFiles)
     }
 
-    /// Render the commit and the tag that the config asks for.
-    fn release(&self, context: &HashMap<String, String>) -> Result<Release, BumpError<VCS>> {
+    /// Render the commit and the tag that the config asks for, and check the other settings that
+    /// are used after the files have been rewritten.
+    async fn release(&self, context: &HashMap<String, String>) -> Result<Release, BumpError<VCS>> {
         let global = &self.config.global;
+        files::check_additional_files(self.additional_entries(), self.repo.path())
+            .map_err(BumpError::AdditionalFiles)?;
+
         let commit = if global.commit {
             let commit_args = global.commit_args.as_deref().unwrap_or_default();
             let mut args = shlex::split(commit_args)
@@ -419,10 +430,13 @@ where
             None
         };
         let tag = if global.tag {
-            Some(ReleaseTag {
-                name: global.tag_name.format(context, true)?,
-                message: global.tag_message.format(context, true)?,
-            })
+            let name = global.tag_name.format(context, true)?;
+            let is_valid = self.repo.is_valid_tag_name(&name).await;
+            if !is_valid.map_err(BumpError::CheckTagName)? {
+                return Err(BumpError::InvalidTagName(name));
+            }
+            let message = global.tag_message.format(context, true)?;
+            Some(ReleaseTag { name, message })
         } else {
             None
         };
@@ -470,7 +484,7 @@ where
 
         // Hooks see the name of the tag this bump is about to create rather than the one already
         // in the repository.
-        let release = self.release(&ctx_with_new_version)?;
+        let release = self.release(&ctx_with_new_version).await?;
 
         if self.config.global.commit && !self.config.global.dry_run {
             self.check_version_files(&configured_files)
@@ -684,7 +698,7 @@ where
             Some(new_version_serialized),
         )
         .collect();
-        let release = self.release(&context)?;
+        let release = self.release(&context).await?;
 
         self.run_pre_commit_hooks(
             Some(&current_version),

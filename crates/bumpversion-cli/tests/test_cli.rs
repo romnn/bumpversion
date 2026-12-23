@@ -1023,6 +1023,7 @@ fn test_hooks_run_the_whole_script() -> eyre::Result<()> {
     Ok(())
 }
 
+/// The pattern is expanded after the hook, which creates the file.
 #[test]
 fn test_pre_commit_hook_additional_file_reaches_commit() -> eyre::Result<()> {
     let temp = repo_with(
@@ -1033,14 +1034,13 @@ fn test_pre_commit_hook_additional_file_reaches_commit() -> eyre::Result<()> {
             commit = true
             tag = false
             pre_commit_hooks = ['printf "version=%s\n" "$BVHOOK_NEW_VERSION" > Cargo.lock']
-            additional_files = ["Cargo.lock"]
+            additional_files = ["*.lock"]
 
             [[tool.bumpversion.files]]
             filename = "VERSION"
         "#},
     )?;
     fs::write(temp.path().join("VERSION"), "1.0.0")?;
-    fs::write(temp.path().join("Cargo.lock"), "version=1.0.0\n")?;
     git_commit_all(temp.path())?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
@@ -1533,7 +1533,7 @@ fn test_additional_files_commits_deleted_tracked_file() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A glob entry expands to its matches, including new files in a matched directory.
+/// A glob entry expands to its matches, including new files.
 #[test]
 fn test_additional_files_glob_commits_new_and_modified_files() -> eyre::Result<()> {
     let temp = additional_files_repo(r#"["docs/*.md"]"#)?;
@@ -2087,6 +2087,24 @@ fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
                 {version_file}"#},
             "commit_args has an unclosed quote",
         ),
+        (
+            formatdoc! {r#"
+                tag_name = "release {{new_version}}"
+                {version_file}"#},
+            r#"tag_name renders to "release 1.2.4""#,
+        ),
+        (
+            formatdoc! {r#"
+                tag_name = "-{{new_version}}"
+                {version_file}"#},
+            r#"tag_name renders to "-1.2.4""#,
+        ),
+        (
+            formatdoc! {r#"
+                additional_files = ["docs/*["]
+                {version_file}"#},
+            "failed to resolve additional_files",
+        ),
         // The second file fails, after the first one was read without a problem.
         (
             r#"files = [{ filename = "VERSION" }, { filename = "OTHER", replace = "{unknown}" }]"#
@@ -2122,6 +2140,29 @@ fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
             assert_eq!(git_stdout(dir, &["tag"])?, "");
         }
     }
+    Ok(())
+}
+
+/// A hook runs as the shell reads it, so an apostrophe in a comment is no open quote.
+#[test]
+fn test_hook_with_an_apostrophe_in_a_comment_runs() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            setup_hooks = ["echo ok > ran.txt;# it's done"]
+        "#},
+    )?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+    assert_eq!(fs::read_to_string(dir.join("ran.txt"))?, "ok\n");
     Ok(())
 }
 
@@ -2460,11 +2501,16 @@ fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
 
     // The exit code still reports an error that cannot be printed either.
     fs::write(dir.join(".bumpversion.toml"), "[tool.bumpversion")?;
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-        .current_dir(dir)
-        .args(["show", "current_version"])
-        .stderr(full()?)
-        .status()?;
-    assert_eq!(status.code(), Some(1));
+    for (args, code) in [
+        (vec!["show", "current_version"], 1),
+        (vec!["--unknown-flag"], 2),
+    ] {
+        let status = std::process::Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(&args)
+            .stderr(full()?)
+            .status()?;
+        assert_eq!(status.code(), Some(code), "{args:?}");
+    }
     Ok(())
 }

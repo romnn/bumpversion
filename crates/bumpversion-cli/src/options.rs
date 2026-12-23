@@ -375,14 +375,15 @@ pub struct Options {
 /// Print the help, the version or the usage error that `clap` stopped at, and exit.
 fn exit(message: &clap::Error) -> ! {
     let code = match message.print() {
-        Ok(()) => message.exit_code(),
-        Err(err) => {
+        // Help and version go to stdout. An error message that cannot be printed keeps its code.
+        Err(err) if !message.use_stderr() => {
             crate::common::print_error(format_args!(
                 "{}",
                 crate::error::render(&crate::error::Error::Output(err))
             ));
             1
         }
+        _ => message.exit_code(),
     };
     std::process::exit(code)
 }

@@ -7,7 +7,7 @@
 use bumpversion::{
     BumpError,
     command::Error as CommandError,
-    config, hooks,
+    config,
     vcs::git::{self, GitRepository},
 };
 use colored::Colorize;
@@ -109,15 +109,13 @@ impl Error {
                 BumpError::SetupHook(hook)
                 | BumpError::PreCommitHook(hook)
                 | BumpError::PostCommitHook(hook),
-            ) => match hook {
-                hooks::Error::Command(command) => Some(command),
-                hooks::Error::Shell(_) => None,
-            },
+            ) => Some(hook),
             Self::Bump(
                 BumpError::CheckTracked(git)
                 | BumpError::Add(git)
                 | BumpError::Commit(git)
-                | BumpError::Tag(git),
+                | BumpError::Tag(git)
+                | BumpError::CheckTagName(git),
             )
             | Self::Git(git) => match git {
                 git::Error::CommandFailed(command) => Some(command),
@@ -172,7 +170,7 @@ impl Error {
                     .to_string(),
             ),
             Self::Bump(BumpError::PostCommitHook(_)) => Some(
-                "The release commit and tag were already created. Only the hook failed.".to_string(),
+                "The bump itself is complete. Only the hook failed.".to_string(),
             ),
             Self::Bump(BumpError::MissingPreviousVersion) => Some(
                 "finalize takes the previous version from the latest tag, and the repository has none."

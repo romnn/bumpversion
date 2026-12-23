@@ -481,6 +481,26 @@ impl VersionControlSystem for GitRepository {
         Ok(())
     }
 
+    async fn is_valid_tag_name(&self, name: &str) -> Result<bool, Error> {
+        // `git tag` reads such a name as an option.
+        if name.starts_with('-') {
+            return Ok(false);
+        }
+        let mut cmd = Command::new("git");
+        cmd.arg("check-ref-format")
+            .arg(format!("refs/tags/{name}"))
+            .current_dir(&self.path);
+        match run_command(&mut cmd).await {
+            Ok(_) => Ok(true),
+            Err(crate::command::Error::Failed { output, .. })
+                if output.status.code() == Some(1) =>
+            {
+                Ok(false)
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
+
     async fn tags(&self) -> Result<Vec<String>, Error> {
         let mut cmd = Command::new("git");
         cmd.current_dir(&self.path);
