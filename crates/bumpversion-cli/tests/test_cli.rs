@@ -2478,11 +2478,16 @@ fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
 
     // The exit code still reports an error that cannot be printed either.
     fs::write(dir.join(".bumpversion.toml"), "[tool.bumpversion")?;
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-        .current_dir(dir)
-        .args(["show", "current_version"])
-        .stderr(full()?)
-        .status()?;
-    assert_eq!(status.code(), Some(1));
+    for (args, code) in [
+        (vec!["show", "current_version"], 1),
+        (vec!["--unknown-flag"], 2),
+    ] {
+        let status = std::process::Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(&args)
+            .stderr(full()?)
+            .status()?;
+        assert_eq!(status.code(), Some(code), "{args:?}");
+    }
     Ok(())
 }

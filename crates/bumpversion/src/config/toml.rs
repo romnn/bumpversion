@@ -2,7 +2,7 @@ use crate::f_string::PythonFormatString;
 use crate::files;
 use std::collections::HashMap;
 
-/// Update version in TOML document
+/// Update version in TOML document, and return whether the search matched and was replaced.
 pub(crate) fn replace_version_of_document(
     document: &mut toml_edit::DocumentMut,
     key_path: &[&str],
@@ -104,20 +104,20 @@ where
     let replacement = PythonFormatString::parse(replace_pattern)?;
     let replacement = replacement.format(ctx, true)?;
 
-    let _ = replace_version_of_document(
+    if replace_version_of_document(
         &mut document,
         &["tool", "bumpversion", "current_version"],
         &search_regex,
         &replacement,
-    );
-
-    modification.after = document.to_string();
-    modification.replacements.push(files::Replacement {
-        search_pattern: search_pattern.to_string(),
-        search: search_regex.as_str().to_string(),
-        replace_pattern: replace_pattern.clone(),
-        replace: replacement,
-    });
+    ) {
+        modification.after = document.to_string();
+        modification.replacements.push(files::Replacement {
+            search_pattern: search_pattern.to_string(),
+            search: search_regex.as_str().to_string(),
+            replace_pattern: replace_pattern.clone(),
+            replace: replacement,
+        });
+    }
     Ok(())
 }
 
