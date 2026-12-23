@@ -9,3 +9,4 @@
 - **The verbose report leaves out hook stages without hooks.**
 - **A bump that commits stops before it rewrites anything when git does not track one of the files.** A first bump with a new `.bumpversion.toml` used to rewrite every file and then fail.
 - **`-a`, `--commit-all` commits every modified tracked file with the bump.** The config key is `commit_all`, and it implies `--allow-dirty`.
+- **A flag on the command line always overrides the environment.** `--no-tag` used to lose against `BUMPVERSION_TAG=true`, like every other `--no-` flag. A variable set to `false`, such as `BUMPVERSION_TAG=false`, now overrides the config.

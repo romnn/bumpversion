@@ -8,7 +8,6 @@ mod logging;
 mod options;
 mod verbose;
 
-use clap::Parser;
 use std::process::ExitCode;
 
 // musl's own allocator serializes every allocation and holds on to freed memory.
@@ -25,7 +24,6 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let mut options = options::Options::parse();
-    options::fix(&mut options);
+    let options = options::parse(std::env::args_os());
     common::report_result(common::bumpversion(options).await)
 }

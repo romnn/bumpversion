@@ -11,7 +11,6 @@ mod logging;
 mod options;
 mod verbose;
 
-use clap::Parser;
 use std::ffi::{OsStr, OsString};
 use std::process::ExitCode;
 
@@ -63,8 +62,7 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let mut options = options::Options::parse_from(normalize_args(std::env::args_os()));
-    options::fix(&mut options);
+    let options = options::parse(normalize_args(std::env::args_os()));
     common::report_result(common::bumpversion(options).await)
 }
 
