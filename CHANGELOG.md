@@ -38,5 +38,6 @@
 - **Breaking: A `$` in `replace` is a literal dollar sign.** `$version = "{new_version}"` used to lose `$version`. Write `$` instead of `$$`.
 - **A config file that is one of its own version files is updated once.** A bump from `1.2` to `1.2.1` used to leave `current_version = 1.2.1.1` in it.
 - **Breaking: The config's `current_version` always becomes the new version.** The global `search` and `replace` used to be applied to it, so a `search` such as `version: {current_version}` left it at the old version.
+- **Breaking: A bump with the config in `pyproject.toml` also sets the static `version` under `[project]`**, as in bump-my-version, if it is the current version. It used to need a file entry.
 - **A bump keeps the line endings of a TOML config, and a comment behind its `current_version`.**
 - **Breaking: `include_bumps` and `exclude_bumps` limit a file entry to the bumps of some components**, as in bump-my-version. They used to be ignored, so every bump changed the file.
