@@ -123,7 +123,8 @@ left at an older version:
 
 Both stop the bump before it rewrites a file, also in a dry run.
 
-A file that may lack the version can say so. The bump then goes on without it:
+A file that may lack the version can say so, and `ignore_missing_files` does the same for a file that
+may not exist. The bump then goes on without it:
 
 ```toml {title=".bumpversion.toml"}
 [[tool.bumpversion.files]]
@@ -131,8 +132,8 @@ filename = "docs/install.md"
 ignore_missing_version = true
 ```
 
-The global `ignore_missing_version` and the `--ignore-missing-version` flag apply to every entry that
-does not set the key itself. `ignore_missing_files` has no effect on relative paths yet.
+The global keys and the flags `--ignore-missing-version` and `--ignore-missing-files` apply to every
+entry that does not set the key itself.
 
 ## Extra files in the commit
 

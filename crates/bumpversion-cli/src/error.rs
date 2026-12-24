@@ -157,6 +157,11 @@ impl Error {
                 "No version was written yet. Commit the files git does not know, then bump again."
                     .to_string(),
             ),
+            Self::Bump(BumpError::ReplaceVersion(ReplaceVersionError::Missing { .. })) => Some(
+                "No version was written yet. Correct the path, or set `ignore_missing_files` if the \
+                 file may be missing."
+                    .to_string(),
+            ),
             Self::Bump(BumpError::ReplaceVersion(ReplaceVersionError::VersionNotFound {
                 ..
             })) => Some(

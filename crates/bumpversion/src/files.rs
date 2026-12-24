@@ -528,8 +528,8 @@ pub type FileMap = IndexMap<PathBuf, Vec<FinalizedFileConfig>>;
 ///
 /// # Errors
 ///
-/// Returns [`Error`] if a glob is invalid, a glob match cannot be read, or a relative path cannot
-/// be canonicalized.
+/// Returns [`Error`] if a glob is invalid, a glob match cannot be read, or a relative path to an
+/// existing file cannot be canonicalized.
 pub fn resolve_files_from_config(
     config: &mut config::FinalizedConfig,
     base_dir: &Path,
@@ -555,8 +555,11 @@ pub fn resolve_files_from_config(
                         Ok(file)
                     } else {
                         let file = base_dir.join(&file);
-                        file.canonicalize()
-                            .map_err(|source| IoError::new(source, file))
+                        match file.canonicalize() {
+                            // `ignore_missing_files` decides about a path that leads to no file.
+                            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(file),
+                            resolved => resolved.map_err(|source| IoError::new(source, file)),
+                        }
                     }
                 })
                 .map(move |file| file.map(|file| (file, file_config.clone()))))
