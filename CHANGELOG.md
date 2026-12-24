@@ -25,3 +25,7 @@
 - **A bump warns when the global `search` does not match the `current_version` line of an INI config, which then keeps the old version.** It used to say nothing.
 - **Breaking: The global `search` sees the `current_version` line of an INI config without its line ending.** A regular expression that matched the line ending there has to end in `$` instead, and its `replace` must not add the line ending back.
 - **Breaking: A misspelled bumpversion section in an INI config stops the bump.** With one such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`, the release could go ahead without that file.
+- **Breaking: The options under `[DEFAULT]` in an INI config apply to every section that does not set them**, as in bump-my-version. They used to be ignored, and so did options before the first section, which now count as defaults too.
+- **Breaking: `regex = True` in `[bumpversion]` of an INI config applies to the file sections before it as well.** Their `search` used to be taken literally. Set `regex = False` in a file section whose `search` is literal text.
+- **Breaking: When an INI section sets an option under both of its names, the one that bump-my-version knows wins.** These are `message` before `commit_message` and `sign_tags` before `sign_tag`.
+- **`parse = None` and `values = None` in an INI config mean unset**, as for every other option.
