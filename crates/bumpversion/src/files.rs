@@ -51,6 +51,15 @@ pub enum ReplaceVersionError {
     /// TOML editing error.
     #[error(transparent)]
     Toml(#[from] toml_edit::TomlError),
+    /// The pending content of an INI configuration file is no valid configuration.
+    #[error("the changes leave an INI config file that cannot be read")]
+    Ini(#[source] config::ini::ParseError),
+    /// The INI parser placed `current_version` where the file has no text.
+    #[error("the INI parser placed current_version at bytes {span:?}, outside of the file")]
+    IniSpan {
+        /// The byte range that the parser reported for the value.
+        span: std::ops::Range<usize>,
+    },
     /// A path leads to no file, and a change to it does not allow that.
     #[error("{} does not exist", path.display())]
     Missing {

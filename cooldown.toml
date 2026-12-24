@@ -1,5 +1,8 @@
 min-age = "7d"
 
+# Our own crate.
+allow = ["serde-ini-spanned"]
+
 [global]
 # The docs site is a Hugo module, so docs/go.mod exists purely to pin the theme —
 # excluding it keeps cooldown from detecting a Go project here. docs/examples/

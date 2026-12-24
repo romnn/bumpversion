@@ -126,6 +126,4 @@ A build that needs the version it is producing can read it from the config, with
     echo "version=$version" >> "$GITHUB_OUTPUT"
 ```
 
-Downstream steps then use `${{ steps.version.outputs.version }}`. A project with an INI config has to
-start the script with `set -o pipefail` and pipe the output through `tail -n 1`, because
-[the INI reader prints to stdout too]({{< ref "/docs/configuration/formats.md#ini" >}}).
+Downstream steps then use `${{ steps.version.outputs.version }}`.

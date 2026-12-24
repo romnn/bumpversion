@@ -136,13 +136,10 @@ The differences from TOML:
   `[bumpversion:part:<name>]`.
 - Values are not quoted. Booleans accept `True` and `False` as well as `true` and `false`.
 - A list is written one item per line, indented, or comma-separated on one line.
+- A line that is indented farther than the option above it continues the value, also when it is in
+  brackets, such as `[skip ci]` in a `message`. Section headers belong at the start of the line.
 - The literal value `None` means unset.
 - `glob_exclude` is not supported in INI. Use TOML for that.
-
-> [!WARNING]
-> The INI reader currently prints lines that start with `=>` to stdout while it reads the file,
-> including for `show`. A script that captures the output of `bumpversion show` in a `setup.cfg` or
-> `.bumpversion.cfg` project captures those lines too. TOML projects are not affected.
 
 ## Existing bump-my-version and bump2version projects
 

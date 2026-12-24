@@ -462,40 +462,77 @@ fn test_tag_message_is_independent_of_tag_name() -> eyre::Result<()> {
     Ok(())
 }
 
-/// The INI writeback was a stub that rewrote the file unchanged, so a `.cfg`
-/// config kept reporting the old version and the next bump repeated it.
+/// A bump updates the `current_version` of an INI config, and says so when it cannot.
 #[test]
 fn test_ini_config_updates_current_version() -> eyre::Result<()> {
-    let temp = tempfile::tempdir()?;
-    fs::write(
-        temp.path().join(".bumpversion.cfg"),
-        indoc! {"
-            [bumpversion]
-            current_version = 2.1.0
+    // Bumps `2.1.0` in a repository with this config and a `VERSION` file.
+    let bump = |config: &str| -> eyre::Result<(std::process::Output, tempfile::TempDir)> {
+        let temp = repo_with(".bumpversion.cfg", config)?;
+        fs::write(temp.path().join("VERSION"), "2.1.0")?;
+        let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(temp.path())
+            .args(["--allow-dirty", "--no-commit", "--no-tag", "patch"])
+            .output()?;
+        Ok((output, temp))
+    };
+    let read = |temp: &tempfile::TempDir, name: &str| fs::read_to_string(temp.path().join(name));
 
-            [bumpversion:file:VERSION]
-        "},
-    )?;
-    fs::write(temp.path().join("VERSION"), "2.1.0")?;
-    git_init(temp.path())?;
+    // The config is updated once and without a warning, also as one of the configured files.
+    for files in ["VERSION", ".bumpversion.cfg"] {
+        let config = |version: &str| {
+            formatdoc! {"
+                [bumpversion]
+                current_version = {version}
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
-    cmd.current_dir(temp.path())
-        .args(["--allow-dirty", "--no-commit", "--no-tag"])
-        .args(["bump", "patch"]);
-    cmd.assert().success();
+                [bumpversion:file:{files}]
+            "}
+        };
+        let (output, temp) = bump(&config("2.1.0"))?;
+        assert!(output.status.success());
+        let stderr = String::from_utf8(output.stderr)?;
+        assert!(!stderr.contains("WARN"), "{stderr}");
+        assert_eq!(read(&temp, ".bumpversion.cfg")?, config("2.1.1"));
+    }
 
-    assert_eq!(fs::read_to_string(temp.path().join("VERSION"))?, "2.1.1");
-    let config = fs::read_to_string(temp.path().join(".bumpversion.cfg"))?;
-    assert_eq!(
-        config,
-        indoc! {"
-            [bumpversion]
-            current_version = 2.1.1
+    // A global search that does not match the line of `current_version` leaves it, with a warning.
+    let config = indoc! {"
+        [bumpversion]
+        current_version = 2.1.0
+        search = version {current_version}
 
-            [bumpversion:file:VERSION]
-        "}
+        [bumpversion:file:VERSION]
+        search = {current_version}
+    "};
+    let (output, temp) = bump(config)?;
+    assert!(output.status.success());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(
+        stderr.contains(r#"current_version stays "2.1.0""#),
+        "{stderr}"
     );
+    assert_eq!(read(&temp, ".bumpversion.cfg")?, config);
+    assert_eq!(read(&temp, "VERSION")?, "2.1.1");
+
+    // A file entry that breaks the syntax of the config stops the bump before it writes a file.
+    let config = indoc! {"
+        [bumpversion]
+        current_version = 2.1.0
+
+        [bumpversion:file:VERSION]
+
+        [bumpversion:file:.bumpversion.cfg]
+        search = [bumpversion]
+        replace = [bumpversion
+    "};
+    let (output, temp) = bump(config)?;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(
+        stderr.contains("INI config file that cannot be read"),
+        "{stderr}"
+    );
+    assert_eq!(read(&temp, ".bumpversion.cfg")?, config);
+    assert_eq!(read(&temp, "VERSION")?, "2.1.0");
     Ok(())
 }
 
@@ -2588,5 +2625,49 @@ fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
             .status()?;
         assert_eq!(status.code(), Some(code), "{args:?}");
     }
+    Ok(())
+}
+
+/// The version of an INI config is read and rewritten where the parser finds it, and `show` prints
+/// nothing but the value.
+#[test]
+fn test_ini_config_is_read_and_rewritten_alike() -> eyre::Result<()> {
+    // The indented line in brackets is text of the message rather than a section, and a non-breaking
+    // space precedes the version.
+    let config = |version: &str| {
+        formatdoc! {"
+            [bumpversion]
+            commit = True
+            message = Release {{new_version}}
+
+              [skip ci]
+            current_version ={no_break_space}{version}
+            # 1.2.3 is the first release
+        ", no_break_space = '\u{a0}'}
+    };
+    let temp = repo_with(".bumpversion.cfg", &config("1.2.3"))?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["show", "current_version"])
+        .assert()
+        .success()
+        .stdout("1.2.3\n");
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(dir.join(".bumpversion.cfg"))?,
+        config("1.2.4")
+    );
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    assert_eq!(
+        git_stdout(dir, &["log", "-1", "--format=%s|%b"])?,
+        "Release 1.2.4|[skip ci]"
+    );
     Ok(())
 }
