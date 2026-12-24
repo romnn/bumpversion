@@ -2471,6 +2471,7 @@ fn test_special_characters_in_replace() -> eyre::Result<()> {
         ),
         (r"\g<other>", r#"the search has no capture group "other""#),
         (r"\q", r"invalid escape `\q`"),
+        (r"\0", r"invalid escape `\0`"),
         (r"{new_version}\", r"invalid escape `\`"),
     ] {
         let stderr = regex(replace)?.err().unwrap_or_default();
@@ -2515,9 +2516,43 @@ fn test_searches_across_lines() -> eyre::Result<()> {
             Ok(windows(&after))
         );
     }
-    // A file that mixes both keeps every one of them.
-    let mixed = |text: &str| text.replacen('\n', "\r\n", 1);
-    assert_eq!(bump_file(regex, &mixed(&before))?, Ok(mixed(&after)));
+    // A file that mixes line endings keeps every one of them.
+    for (line_ending, other) in [("\r\n", "\n"), ("\r\n", "\r")] {
+        let mixed = |version: &str| format!("a{line_ending}{version}{other}b{line_ending}");
+        assert_eq!(bump_file("", &mixed("1.2.3"))?, Ok(mixed("1.2.4")));
+    }
+    // A line ending in the replacement is not written twice.
+    let entry = r#"replace = "{new_version}\r\nnew""#;
+    assert_eq!(
+        bump_file(entry, "1.2.3\r\n")?,
+        Ok(["1.2.4", "new", ""].join("\r\n"))
+    );
+    Ok(())
+}
+
+/// `--regex` and `--no-regex` decide how the `search` in the config is read.
+#[test]
+fn test_regex_flags_apply_to_the_configured_search() -> eyre::Result<()> {
+    for (regex, flag, before) in [(false, "--regex", "1.2.3"), (true, "--no-regex", "^1.2.3$")] {
+        let config = formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            search = "^{{current_version}}$"
+            regex = {regex}
+
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#};
+        let temp = repo_with(".bumpversion.toml", &config)?;
+        let dir = temp.path();
+        fs::write(dir.join("VERSION"), before)?;
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["patch", "--allow-dirty", flag])
+            .assert()
+            .success();
+        assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.4", "{flag}");
+    }
     Ok(())
 }
 

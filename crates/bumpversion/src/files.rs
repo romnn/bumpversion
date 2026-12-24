@@ -116,7 +116,10 @@ where
         for spelling in std::iter::once(as_serialized.as_str()).chain(as_configured) {
             ctx.insert("current_version", spelling);
             let search = change.search.format(&ctx, true)?;
-            is_found |= search.is_match(&modification.after);
+            if !search.is_match(&modification.after) {
+                continue;
+            }
+            is_found = true;
             let after = change
                 .search
                 .replace_all(&search, &modification.after, &replace)
@@ -179,9 +182,9 @@ pub struct Modification {
 impl Modification {
     /// Start without a change to `content`.
     pub(crate) fn new(content: String) -> Self {
-        let windows_lines = content.matches("\r\n").count();
+        let mut lines = content.split("\r\n");
         let has_windows_line_endings =
-            windows_lines > 0 && windows_lines == content.matches('\n').count();
+            content.contains("\r\n") && lines.all(|line| !line.contains(['\r', '\n']));
         let before = if has_windows_line_endings {
             content.replace("\r\n", "\n")
         } else {
@@ -198,7 +201,9 @@ impl Modification {
     /// The changed content with the line endings of the file.
     pub(crate) fn content_to_write(&self) -> std::borrow::Cow<'_, str> {
         if self.has_windows_line_endings {
-            self.after.replace('\n', "\r\n").into()
+            // A replacement can hold a Windows line ending itself.
+            let unix = self.after.replace("\r\n", "\n");
+            unix.replace('\n', "\r\n").into()
         } else {
             self.after.as_str().into()
         }

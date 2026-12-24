@@ -110,9 +110,12 @@ fn translate_replacement(
             continue;
         }
 
-        // A number has up to two digits.
+        // A number has up to two digits, and a zero in front makes it an octal escape.
         let digits = escape.chars().take(2).take_while(char::is_ascii_digit);
         let (number, after) = escape.split_at(digits.count());
+        if number.starts_with('0') {
+            return Err(ReplacementError::InvalidEscape(format!(r"\{number}")));
+        }
         if !number.is_empty() {
             translated.push_str(&reference(number)?);
             rest = after;
