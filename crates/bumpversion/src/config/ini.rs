@@ -59,7 +59,7 @@ pub enum ParseError {
         /// Source span of the offending value.
         span: Span,
     },
-    /// The name of a bumpversion section is misspelled.
+    /// A section is meant for bumpversion by the start of its name, but is not spelled as one.
     #[error("unknown config section `{name}`")]
     UnknownSection {
         /// The name of the section.
@@ -547,11 +547,58 @@ pub(crate) fn parse_file_config(
     })
 }
 
-/// Whether `part` names a kind of section, such as `file` or `file (label)`.
-fn is_section_kind(part: &str) -> bool {
-    ["file", "glob", "part"]
-        .iter()
-        .any(|kind| part.starts_with(kind))
+/// The name of the section that holds the global configuration.
+///
+/// The name of every other section of bumpversion starts with it.
+const GLOBAL_SECTION: &str = "bumpversion";
+
+/// A section of bumpversion, as its name spells it.
+enum Section<'a> {
+    /// `[bumpversion]`
+    Global,
+    /// `[bumpversion:file:<path>]`
+    File { path: &'a str },
+    /// `[bumpversion:glob:<pattern>]`
+    Glob { pattern: &'a str },
+    /// `[bumpversion:part:<name>]`
+    Part { name: &'a str },
+}
+
+impl<'a> Section<'a> {
+    /// Reads the name of a section, which is `None` unless it is spelled as one of bumpversion's.
+    fn parse(name: &'a str) -> Option<Self> {
+        // Only the first two colons separate, since a path can contain one, such as `C:\VERSION`.
+        let mut parts = name.splitn(3, ':').map(str::trim);
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(GLOBAL_SECTION), None, None) => Some(Self::Global),
+            // bump-my-version accepts any text after the kind, such as `file (label)`.
+            (Some(GLOBAL_SECTION), Some(kind), Some(value)) if !value.is_empty() => {
+                if kind.starts_with("file") {
+                    Some(Self::File { path: value })
+                } else if kind.starts_with("glob") {
+                    Some(Self::Glob { pattern: value })
+                } else if kind.starts_with("part") && !value.contains(':') {
+                    Some(Self::Part { name: value })
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Whether a section name starts with `bumpversion`, give or take its case and one typing mistake.
+///
+/// A typing mistake is a wrong, missing or extra character, or two neighboring ones swapped.
+/// A name that starts like this is meant for bumpversion, and any other belongs to another tool.
+fn starts_like_global_section(name: &str) -> bool {
+    let name = name.trim_start().to_lowercase();
+    // One mistake makes the word at most one character shorter or longer.
+    (GLOBAL_SECTION.len() - 1..=GLOBAL_SECTION.len() + 1).any(|length| {
+        let start = name.chars().take(length).collect::<String>();
+        strsim::osa_distance(&start, GLOBAL_SECTION) <= 1
+    })
 }
 
 impl config::Config {
@@ -590,45 +637,29 @@ impl config::Config {
             let Some(section) = config.section_mut(&section_name) else {
                 continue;
             };
-            // A path can contain a colon, such as `C:\VERSION`.
-            let section_parts = section_name.splitn(3, ':').map(str::trim);
-            let section_parts = section_parts.collect::<Vec<_>>();
-
-            match section_parts[..] {
-                ["bumpversion"] => {
+            match Section::parse(&section_name) {
+                Some(Section::Global) => {
                     (search_is_regex_compat, out.global) = parse_global_config(section)?;
                 }
-                ["bumpversion", kind, value] if kind.starts_with("file") => {
+                Some(Section::File { path }) => {
                     let config = parse_file_config(section, search_is_regex_compat)?;
-                    out.files.push((InputFile::Path(value.into()), config));
+                    out.files.push((InputFile::Path(path.into()), config));
                 }
-                ["bumpversion", kind, value] if kind.starts_with("glob") => {
+                Some(Section::Glob { pattern }) => {
                     let config = parse_file_config(section, search_is_regex_compat)?;
-                    out.files.push((
-                        InputFile::GlobPattern {
-                            pattern: value.into(),
-                            exclude_patterns: None,
-                        },
-                        config,
-                    ));
+                    out.files.push((InputFile::glob(pattern), config));
                 }
-                ["bumpversion", kind, value]
-                    if kind.starts_with("part") && !value.contains(':') =>
-                {
+                Some(Section::Part { name }) => {
                     let config = parse_part_config(section)?;
-                    out.components.insert(value.into(), config);
+                    out.components.insert(name.into(), config);
                 }
-                // The kinds are bumpversion's own, so a different name before one is misspelled.
-                [name, ref rest @ ..]
-                    if name == "bumpversion"
-                        || matches!(rest, [kind, _] if is_section_kind(kind)) =>
-                {
+                None if starts_like_global_section(&section_name) => {
                     return Err(ParseError::UnknownSection {
                         name: section_name.to_string(),
                         span: section.span().clone(),
                     });
                 }
-                _ => {
+                None => {
                     if !allow_other_sections {
                         let diagnostic = Diagnostic::warning()
                             .with_message(format!("unexpected section `{section_name}`"))
@@ -682,9 +713,6 @@ impl config::Config {
         Self::from_ini_value(config, file_id, allow_other_sections, diagnostics)
     }
 }
-
-/// The section name holding the global configuration in both INI layouts.
-const GLOBAL_SECTION: &str = "bumpversion";
 
 /// Return the section name of an INI section header line, if it is one.
 fn section_name(line: &str) -> Option<&str> {
@@ -1279,6 +1307,143 @@ mod tests {
             components: [].into_iter().collect(),
         };
         similar_asserts::assert_eq!(config, Some(expected));
+        Ok(())
+    }
+
+    /// Parses a config that holds nothing but the section `name`.
+    fn parse_section(name: &str) -> eyre::Result<Result<Option<Config>, super::ParseError>> {
+        let config = indoc::formatdoc! {"
+            [{name}]
+        "};
+        let (config, _, _) = parse_ini(&config, Options::default(), &BufferedPrinter::default())?;
+        Ok(config)
+    }
+
+    /// Every form of section that bump-my-version reads is read, with a label or suffix after the
+    /// kind and with a colon in a path.
+    #[test]
+    fn sections_of_bumpversion_are_read() -> eyre::Result<()> {
+        crate::tests::init();
+
+        let config = parse_section("bumpversion")?.ok();
+        similar_asserts::assert_eq!(config, Some(Some(Config::default())));
+
+        let path = |path: &str| InputFile::Path(path.into());
+        for (name, file) in [
+            ("bumpversion:file:VERSION", path("VERSION")),
+            ("bumpversion : file : VERSION", path("VERSION")),
+            ("bumpversion:file (label):VERSION", path("VERSION")),
+            ("bumpversion:file(label):VERSION", path("VERSION")),
+            (
+                "bumpversion:file_with_dotted_version:VERSION",
+                path("VERSION"),
+            ),
+            (r"bumpversion:file:C:\VERSION", path(r"C:\VERSION")),
+            ("bumpversion:glob:**/*.txt", InputFile::glob("**/*.txt")),
+            (
+                "bumpversion:glob (docs):docs/*.rst",
+                InputFile::glob("docs/*.rst"),
+            ),
+        ] {
+            let expected = Config {
+                files: vec![(file, FileConfig::empty())],
+                ..Config::default()
+            };
+            let config = parse_section(name)?.ok();
+            similar_asserts::assert_eq!(config, Some(Some(expected)), "{name}");
+        }
+
+        for name in [
+            "bumpversion:part:release",
+            "bumpversion:part (label):release",
+        ] {
+            let expected = Config {
+                components: [("release".to_string(), VersionComponentSpec::default())]
+                    .into_iter()
+                    .collect(),
+                ..Config::default()
+            };
+            let config = parse_section(name)?.ok();
+            similar_asserts::assert_eq!(config, Some(Some(expected)), "{name}");
+        }
+        Ok(())
+    }
+
+    /// A section whose name starts with `bumpversion`, give or take its case and one typing
+    /// mistake, is an error unless it is spelled as one of bumpversion's.
+    #[test]
+    fn misspelled_sections_are_errors() -> eyre::Result<()> {
+        crate::tests::init();
+
+        for name in [
+            // The kind
+            "bumpversion:path:VERSION",
+            "bumpversion:fil:VERSION",
+            "bumpversion:File:VERSION",
+            // The word `bumpversion`
+            "bumpverison",
+            "bumpverison:file:VERSION",
+            "bumpverison:file (label):VERSION",
+            "bumpverison:path:VERSION",
+            "bumversion:file:VERSION",
+            "bumpversionn:glob:*.txt",
+            "bumpversiom:part:release",
+            "bump2version",
+            "bump-version:file:VERSION",
+            "Bumpversion",
+            "BUMPVERSION:file:VERSION",
+            // A missing or extra part
+            "bumpversion:",
+            "bumpversion:VERSION",
+            "bumpversion:file",
+            "bumpversion:file:",
+            "bumpversion::VERSION",
+            "bumpversion:part:patch:",
+            "bumpversion:part:patch:release",
+            // Another separator
+            "bumpversion.file:VERSION",
+            "bumpversion file VERSION",
+            "bumpversion-file-VERSION",
+        ] {
+            let config = parse_section(name)?;
+            let is_unknown = matches!(
+                &config,
+                Err(super::ParseError::UnknownSection { name: unknown, .. }) if unknown == name
+            );
+            assert!(is_unknown, "{name}: {config:?}");
+        }
+        Ok(())
+    }
+
+    /// The sections of other tools are skipped whatever they are called, and a file that holds
+    /// nothing else is no bumpversion config.
+    #[test]
+    fn sections_of_other_tools_are_skipped() -> eyre::Result<()> {
+        crate::tests::init();
+
+        for name in [
+            "DEFAULT",
+            "metadata",
+            "options.packages.find",
+            "darglint",
+            "tool:pytest",
+            "mypy-package.*",
+            "coverage:run",
+            "tox:files:lint",
+            "x:global:y",
+            "file:VERSION",
+            "part:release",
+            // Tools that bump versions as well
+            "bumpver",
+            "bumpver:file_patterns",
+            "bump-my-version",
+            "versioneer",
+            // More than one typing mistake
+            "bmupverison:file:VERSION",
+        ] {
+            let config = parse_section(name)?;
+            assert!(matches!(config, Ok(None)), "{name}: {config:?}");
+        }
         Ok(())
     }
 }

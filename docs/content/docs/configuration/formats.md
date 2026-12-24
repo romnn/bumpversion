@@ -134,8 +134,12 @@ The differences from TOML:
 - Each file entry is its own section, named `[bumpversion:file:<path>]`.
 - A glob entry is `[bumpversion:glob:<pattern>]`, and a component entry is
   `[bumpversion:part:<name>]`.
-- A misspelled section, such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`, is an
-  error. The sections of other tools are skipped.
+- A label can follow `file` or `glob`, as in `[bumpversion:file (heading):CHANGELOG.md]`, so that
+  two sections can name the same file.
+- A section whose name starts with `bumpversion`, in any case and also with one typing mistake in
+  that word, has to be one of these four. Anything else is an error, such as
+  `[bumpversion:path:VERSION]`, `[bumpverison:file:VERSION]` or `[bumpversion:VERSION]`. Every other
+  section belongs to another tool and is skipped.
 - Values are not quoted. Booleans accept `True` and `False` as well as `true` and `false`.
 - A list is written one item per line, indented, or comma-separated on one line.
 - A line that is indented farther than the option above it continues the value, also when it is in

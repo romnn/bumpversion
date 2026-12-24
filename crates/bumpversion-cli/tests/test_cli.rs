@@ -2591,31 +2591,42 @@ fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A misspelled section stops the bump before it changes anything, in any INI file.
+/// A misspelled section stops every command before it changes anything, in any INI file.
 /// The error points at the section.
 #[test]
 fn test_misspelled_ini_section_stops_the_bump() -> eyre::Result<()> {
     for config_file in [".bumpversion.cfg", "setup.cfg"] {
         for section in [
+            // The kind
             "bumpversion:path:OTHER",
+            // The word `bumpversion`
+            "bumpverison",
             "bumpverison:file:OTHER",
             "bumpverison:file (label):OTHER",
-            "bumpversion:part:patch:",
+            "bumpverison:path:OTHER",
+            "Bumpversion:file:OTHER",
+            // A missing or extra part
             "bumpversion:OTHER",
+            "bumpversion:part:patch:",
+            // Another separator
+            "bumpversion.file:OTHER",
         ] {
             let temp = ini_repo(config_file, section)?;
             let dir = temp.path();
             let head = git_stdout(dir, &["rev-parse", "HEAD"])?;
 
-            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-                .current_dir(dir)
-                .args(["--color", "never", "patch"])
-                .assert()
-                .code(1)
-                .stderr(predicate::str::contains(format!("{config_file}:8:2")))
-                .stderr(predicate::str::contains(format!(
-                    "unknown config section `{section}`"
-                )));
+            for command in [&["patch"][..], &["show", "current_version"]] {
+                Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                    .current_dir(dir)
+                    .args(["--color", "never"])
+                    .args(command)
+                    .assert()
+                    .code(1)
+                    .stderr(predicate::str::contains(format!("{config_file}:8:2")))
+                    .stderr(predicate::str::contains(format!(
+                        "unknown config section `{section}`"
+                    )));
+            }
             assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
             assert_eq!(git_stdout(dir, &["rev-parse", "HEAD"])?, head);
             assert_eq!(git_stdout(dir, &["tag"])?, "");
@@ -2624,15 +2635,22 @@ fn test_misspelled_ini_section_stops_the_bump() -> eyre::Result<()> {
     Ok(())
 }
 
-/// The sections of other tools do not stop the bump, and a known section takes effect.
+/// The sections of other tools do not stop the bump, and a section of bumpversion takes effect.
 #[test]
 fn test_other_ini_sections_do_not_stop_the_bump() -> eyre::Result<()> {
     for config_file in [".bumpversion.cfg", "setup.cfg"] {
         for (section, other) in [
+            // Sections of bumpversion
             ("bumpversion:file:OTHER", "1.2.4"),
             ("bumpversion:file (label):OTHER", "1.2.4"),
+            ("bumpversion:file_with_dotted_version:OTHER", "1.2.4"),
+            // Sections of other tools
             ("options.packages.find", "1.2.3"),
             ("tool:pytest", "1.2.3"),
+            ("mypy-package.*", "1.2.3"),
+            ("tox:files:lint", "1.2.3"),
+            ("x:global:y", "1.2.3"),
+            ("bumpver:file_patterns", "1.2.3"),
             ("DEFAULT", "1.2.3"),
         ] {
             let temp = ini_repo(config_file, section)?;
@@ -2647,6 +2665,31 @@ fn test_other_ini_sections_do_not_stop_the_bump() -> eyre::Result<()> {
             assert_eq!(git_stdout(dir, &["show", "v1.2.4:OTHER"])?, other);
         }
     }
+    Ok(())
+}
+
+/// An INI file that holds only sections of other tools is no config, so the next file is read.
+#[test]
+fn test_ini_file_of_other_tools_is_no_config() -> eyre::Result<()> {
+    let temp = ini_repo("setup.cfg", "tool:pytest")?;
+    let dir = temp.path();
+    fs::write(
+        dir.join(".bumpversion.cfg"),
+        indoc! {"
+            [tool:pytest]
+            testpaths = tests
+
+            [tox:files:lint]
+        "},
+    )?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+    assert_eq!(git_stdout(dir, &["show", "v1.2.4:VERSION"])?, "1.2.4");
     Ok(())
 }
 

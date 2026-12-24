@@ -266,6 +266,7 @@ dependencies = [
  "serde-ini-spanned",
  "shlex",
  "similar-asserts",
+ "strsim",
  "tempfile",
  "thiserror",
  "tokio",
