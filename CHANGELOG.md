@@ -21,4 +21,6 @@
 - **Reading an INI config prints nothing to stdout.** `VERSION=$(bumpversion show current_version)` used to capture lines such as `=> section: bumpversion` as well.
 - **A non-breaking space before a value in an INI config no longer crashes every command.**
 - **Breaking: An indented line in an INI config continues the value above it, also when it is in brackets.** An indented `[skip ci]` in a multi-line `message` used to start a section. A section header below an option must not be indented.
-- **A bump updates the `current_version` of an INI config also when the key is in upper case.** The config used to stay at the old version.
+- **A bump rewrites the `current_version` of an INI config where it reads it.** With a key in upper case, a line ending in a carriage return alone or a second `[bumpversion]` section, the config used to stay at the old version or another line changed.
+- **A bump warns when the global `search` does not match the `current_version` line of an INI config, which then keeps the old version.** It used to say nothing.
+- **Breaking: The global `search` sees the `current_version` line of an INI config without its line ending.** A regular expression that matched the line ending there has to end in `$` instead.

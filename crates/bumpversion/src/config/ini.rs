@@ -12,8 +12,6 @@ use serde_ini_spanned as ini;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-pub use ini::value::Options;
-
 /// Errors that can occur while parsing INI-based configuration.
 #[derive(thiserror::Error, Debug)]
 pub enum ParseError {
@@ -377,13 +375,18 @@ fn remove_optional_path_array(
         .map(|values| values.into_iter().map(PathBuf::from).collect()))
 }
 
-pub(crate) fn parse_global_config(
-    mut value: ini::SectionProxyMut<'_>,
-) -> Result<(Option<bool>, GlobalConfig), ParseError> {
-    let current_version = value
-        .remove_option("current_version")
-        .and_then(as_optional)
-        .map(ini::Spanned::into_inner);
+/// The `[bumpversion]` section of an INI document.
+struct GlobalSection {
+    config: GlobalConfig,
+    search_is_regex_compat: Option<bool>,
+    /// Where the document has the value of `config.current_version`.
+    current_version_span: Option<Span>,
+}
+
+fn parse_global_config(mut value: ini::SectionProxyMut<'_>) -> Result<GlobalSection, ParseError> {
+    let current_version = value.remove_option("current_version").and_then(as_optional);
+    let current_version_span = current_version.as_ref().map(|version| version.span.clone());
+    let current_version = current_version.map(ini::Spanned::into_inner);
 
     let (search_is_regex_compat, search) = parse_search_pattern(&mut value, None)?;
 
@@ -451,9 +454,10 @@ pub(crate) fn parse_global_config(
     let excluded_paths = remove_optional_path_array(&mut value, "excluded_paths")?;
     let additional_files = remove_optional_path_array(&mut value, "additional_files")?;
 
-    Ok((
+    Ok(GlobalSection {
         search_is_regex_compat,
-        GlobalConfig {
+        current_version_span,
+        config: GlobalConfig {
             allow_dirty,
             current_version,
             parse_version_pattern,
@@ -480,7 +484,7 @@ pub(crate) fn parse_global_config(
             excluded_paths,
             additional_files,
         },
-    ))
+    })
 }
 
 pub(crate) fn parse_file_config(
@@ -531,19 +535,28 @@ pub(crate) fn parse_file_config(
     })
 }
 
-impl config::Config {
-    /// Parse bumpversion configuration from an INI value tree.
+/// The bumpversion configuration of an INI document.
+struct Document {
+    config: config::Config,
+    /// Where the document has the value of `config.global.current_version`.
+    current_version_span: Option<Span>,
+}
+
+impl Document {
+    /// Reads the bumpversion configuration of an INI document, which is `None` if it has none.
     ///
-    /// # Errors
-    ///
-    /// Returns [`ParseError`] if a recognized section contains an invalid configuration value.
-    pub fn from_ini_value(
-        mut config: ini::Value,
+    /// Every read of an INI configuration goes through here, [`replace_version`] included, so the
+    /// `current_version` that a bump rewrites is the one that it reads.
+    fn parse(
+        text: &str,
         file_id: FileId,
         strict: bool,
         allow_unknown: bool,
         diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<Option<Self>, ParseError> {
+        let mut config = ini::from_str(text, ini::Options::default(), file_id, diagnostics)
+            .map_err(|source| ParseError::Ini { source })?;
+
         if !allow_unknown {
             for (key, _) in config.defaults() {
                 // emit warnings for ignored global values
@@ -557,9 +570,10 @@ impl config::Config {
             }
         }
 
-        let mut out = Self::default();
+        let mut out = config::Config::default();
         let mut found = false;
         let mut search_is_regex_compat = None;
+        let mut current_version_span = None;
 
         let section_names = config.section_names().cloned().collect::<Vec<_>>();
         for section_name in section_names {
@@ -585,7 +599,11 @@ impl config::Config {
 
             match section_parts[..] {
                 ["bumpversion"] => {
-                    (search_is_regex_compat, out.global) = parse_global_config(section)?;
+                    GlobalSection {
+                        config: out.global,
+                        search_is_regex_compat,
+                        current_version_span,
+                    } = parse_global_config(section)?;
                 }
                 ["bumpversion", prefix, value] => {
                     if prefix.starts_with("file") {
@@ -629,9 +647,14 @@ impl config::Config {
             }
         }
 
-        if found { Ok(Some(out)) } else { Ok(None) }
+        Ok(found.then_some(Self {
+            config: out,
+            current_version_span,
+        }))
     }
+}
 
+impl config::Config {
     /// Parse bumpversion configuration from an INI string.
     ///
     /// # Errors
@@ -639,15 +662,13 @@ impl config::Config {
     /// Returns [`ParseError`] if the INI document or a recognized configuration value is invalid.
     pub fn from_ini(
         config: &str,
-        options: Options,
         file_id: FileId,
         strict: bool,
         diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<Option<Self>, ParseError> {
-        let config = ini::from_str(config, options, file_id, diagnostics)
-            .map_err(|source| ParseError::Ini { source })?;
         let allow_unknown = false;
-        Self::from_ini_value(config, file_id, strict, allow_unknown, diagnostics)
+        let document = Document::parse(config, file_id, strict, allow_unknown, diagnostics)?;
+        Ok(document.map(|document| document.config))
     }
 
     /// Parse bumpversion configuration from a `setup.cfg` INI string.
@@ -657,61 +678,21 @@ impl config::Config {
     /// Returns [`ParseError`] if the INI document or a recognized configuration value is invalid.
     pub fn from_setup_cfg_ini(
         config: &str,
-        options: Options,
         file_id: FileId,
         strict: bool,
         diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<Option<Self>, ParseError> {
-        let config = ini::from_str(config, options, file_id, diagnostics)
-            .map_err(|source| ParseError::Ini { source })?;
         let allow_unknown = true;
-        Self::from_ini_value(config, file_id, strict, allow_unknown, diagnostics)
+        let document = Document::parse(config, file_id, strict, allow_unknown, diagnostics)?;
+        Ok(document.map(|document| document.config))
     }
 }
 
-/// The section name holding the global configuration in both INI layouts.
-const GLOBAL_SECTION: &str = "bumpversion";
-
-/// Rewrites `current_version` in the `[bumpversion]` section of an INI document.
+/// Updates `current_version` in the pending content of an INI configuration file.
 ///
-/// The parser finds the value, so the reader and the writer agree on which one it is.
-/// Only its line is searched, with the line ending and any blank lines below, which keeps comments
-/// and the same version elsewhere in the file as they are.
-///
-/// Returns `None` when there is nothing to rewrite.
-fn replace_current_version(
-    before: &str,
-    search: &regex::Regex,
-    replacement: &str,
-) -> Result<Option<String>, ini::Error> {
-    // The reader has reported the diagnostics of this file already.
-    let config = ini::from_str(before, Options::default(), 0, &mut vec![])?;
-    let value = config
-        .section_names()
-        .filter(|name| name.as_ref().trim() == GLOBAL_SECTION)
-        .last()
-        .and_then(|name| config.get(name.as_ref(), "current_version"));
-    let Some(value) = value else {
-        return Ok(None);
-    };
-
-    let text_before = before.get(..value.span.start).unwrap_or_default();
-    let line_start = text_before.rfind(['\n', '\r']).map_or(0, |end| end + 1);
-    let text_after = before.get(value.span.end..).unwrap_or_default();
-    let line_end = before.len() - text_after.trim_start().len();
-    let range = line_start..line_end;
-    let line = before.get(range.clone()).unwrap_or_default();
-
-    let updated = search.replace(line, replacement);
-    if updated == line {
-        return Ok(None);
-    }
-    let mut after = before.to_string();
-    after.replace_range(range, &updated);
-    Ok(Some(after))
-}
-
-/// Update the `current_version` key in the pending content of an INI configuration file.
+/// The content is read like the configuration, and the global search sees only the option that
+/// `current_version` is read from: the text from the start of its line to the end of its value.
+/// The line ending stays, and so does every other line, such as one with the same version.
 ///
 /// Crate-internal, matching [`super::toml::replace_version`]: both are driven by
 /// the bump itself rather than called directly.
@@ -719,7 +700,7 @@ fn replace_current_version(
 /// # Errors
 ///
 /// Returns [`files::ReplaceVersionError`] if the search or replace template cannot be rendered, or
-/// if the pending content is not a valid INI document.
+/// if the pending content is no valid configuration.
 pub(crate) fn replace_version<K, V>(
     modification: &mut files::Modification,
     config: &config::FinalizedConfig,
@@ -734,13 +715,42 @@ where
     let replace_pattern = &config.global.replace;
     let replacement = PythonFormatString::parse(replace_pattern)?.format(ctx, true)?;
 
-    let Some(after) = replace_current_version(&modification.after, &search_regex, &replacement)?
-    else {
-        tracing::info!("could not find current_version in the config file");
+    let text = &modification.after;
+    // The diagnostics of this file were reported when the configuration was read.
+    let strict = false;
+    let allow_unknown = true;
+    let document = Document::parse(text, 0, strict, allow_unknown, &mut vec![])
+        .map_err(files::ReplaceVersionError::Ini)?;
+    let Some(value_span) = document.and_then(|document| document.current_version_span) else {
+        tracing::info!("the config file sets no current_version");
         return Ok(());
     };
 
-    modification.after = after;
+    let outside_of_text = || files::ReplaceVersionError::IniSpan {
+        span: value_span.clone(),
+    };
+    let value = text.get(value_span.clone()).ok_or_else(outside_of_text)?;
+    let before_value = text.get(..value_span.start).ok_or_else(outside_of_text)?;
+    // The name of an option and the start of its value are on one line, and a line ends in `\n`,
+    // `\r\n` or `\r`.
+    let line_start = before_value.rfind(['\n', '\r']).map_or(0, |end| end + 1);
+    let option_span = line_start..value_span.end;
+    let option = text.get(option_span.clone()).ok_or_else(outside_of_text)?;
+
+    if !search_regex.is_match(option) {
+        // A change to the config as one of the configured files can have replaced the version.
+        if ctx.get("new_version").map(AsRef::as_ref) != Some(value) {
+            tracing::warn!(
+                "current_version stays {value:?} in the config file, because the search {} does \
+                 not match it",
+                search_regex.as_str(),
+            );
+        }
+        return Ok(());
+    }
+
+    let updated = search_regex.replace(option, &replacement).into_owned();
+    modification.after.replace_range(option_span, &updated);
     modification.replacements.push(files::Replacement {
         search_pattern: search_pattern.to_string(),
         search: search_regex.as_str().to_string(),
@@ -758,11 +768,11 @@ mod tests {
         },
         diagnostics::{BufferedPrinter, ToDiagnostics},
         f_string::{PythonFormatString, Value},
+        files::Modification,
     };
     use codespan_reporting::diagnostic::Diagnostic;
     use color_eyre::eyre;
-
-    use serde_ini_spanned::value::Options;
+    use std::collections::HashMap;
 
     type ParseIniResult = (
         Result<Option<Config>, super::ParseError>,
@@ -770,15 +780,11 @@ mod tests {
         Vec<Diagnostic<usize>>,
     );
 
-    fn parse_ini(
-        config: &str,
-        options: Options,
-        printer: &BufferedPrinter,
-    ) -> eyre::Result<ParseIniResult> {
+    fn parse_ini(config: &str, printer: &BufferedPrinter) -> eyre::Result<ParseIniResult> {
         let mut diagnostics = vec![];
         let file_id = printer.add_source_file("bumpversion.cfg".to_string(), config.to_string());
         let strict = true;
-        let config = Config::from_ini(config, options, file_id, strict, &mut diagnostics);
+        let config = Config::from_ini(config, file_id, strict, &mut diagnostics);
         if let Err(ref err) = config {
             diagnostics.extend(err.to_diagnostics(file_id));
         }
@@ -804,12 +810,7 @@ mod tests {
             replace = {current_version}...{new_version}
         "};
 
-        let config = parse_ini(
-            bumpversion_cfg,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(bumpversion_cfg, &BufferedPrinter::default())?.0?;
 
         let expected = Config {
             global: GlobalConfig::empty(),
@@ -899,12 +900,7 @@ mod tests {
             select = B,C,E,F,W,T4
         "#};
 
-        let config = parse_ini(
-            setup_cfg_ini,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(setup_cfg_ini, &BufferedPrinter::default())?.0?;
 
         let expected = Config {
             global: GlobalConfig {
@@ -1048,12 +1044,7 @@ mod tests {
                 gamma
         "};
 
-        let config = parse_ini(
-            bumpversion_cfg,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(bumpversion_cfg, &BufferedPrinter::default())?.0?;
         let expected = Config {
             global: GlobalConfig {
                 commit: Some(true),
@@ -1147,12 +1138,7 @@ mod tests {
                 **v{new_version}**
         "};
 
-        let config = parse_ini(
-            bumpversion_cfg,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(bumpversion_cfg, &BufferedPrinter::default())?.0?;
         let expected = Config {
             global: GlobalConfig {
                 current_version: Some("1.0.0".to_string()),
@@ -1206,12 +1192,7 @@ mod tests {
                 **v{new_version}**,
         "};
 
-        let config = parse_ini(
-            bumpversion_cfg,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(bumpversion_cfg, &BufferedPrinter::default())?.0?;
         let expected = Config {
             global: GlobalConfig {
                 current_version: Some("1.0.0".to_string()),
@@ -1249,23 +1230,95 @@ mod tests {
         Ok(())
     }
 
-    /// A search can cover the whole line, and the last of several global sections counts, as when the
-    /// config is read.
-    #[test]
-    fn current_version_is_replaced_in_its_line() -> eyre::Result<()> {
-        let ini = |version: &str| {
-            indoc::formatdoc! {"
-                [bumpversion ]
-                current_version = 1.0.0
-                [bumpversion]
-                current_version = {version}
-                # 1.2.3 is the first release
-            "}
+    /// Bumps an INI config from 1.2.3 to 1.2.4 with the `search` and `replace` that it configures.
+    fn bump(ini: &str) -> eyre::Result<String> {
+        let config = Config::from_ini(ini, 0, false, &mut vec![])?;
+        let config = config.unwrap_or_default().finalize();
+        let ctx = HashMap::from([("current_version", "1.2.3"), ("new_version", "1.2.4")]);
+        let mut modification = Modification {
+            before: ini.to_string(),
+            after: ini.to_string(),
+            replacements: vec![],
         };
-        let search = regex::Regex::new(r"^current_version = 1\.2\.3(?P<end>\r?\n)")?;
-        let after =
-            super::replace_current_version(&ini("1.2.3"), &search, "current_version = 1.2.4$end")?;
-        similar_asserts::assert_eq!(after, Some(ini("1.2.4")));
+        super::replace_version(&mut modification, &config, &ctx)?;
+        Ok(modification.after)
+    }
+
+    /// A bump rewrites the `current_version` that the reader finds and nothing else, whatever the
+    /// config looks like.
+    #[test]
+    fn current_version_is_replaced_where_it_is_read() -> eyre::Result<()> {
+        crate::tests::init();
+
+        // `<version>` is where the reader finds the version.
+        for ini in [
+            // A section name that the reader accepts, after one that it skips
+            indoc::indoc! {"
+                [ bumpversion]
+                current_version = 1.2.3
+                [bumpversion ]
+                current_version = <version>
+            "}
+            .to_string(),
+            // The last of several global sections, which sets the option twice
+            indoc::indoc! {"
+                [bumpversion]
+                current_version = 1.2.3
+                [bumpversion ]
+                current_version = 1.2.3
+                [metadata]
+                version = 1.2.3
+                [bumpversion ]
+                CURRENT_VERSION : <version>
+                # 1.2.3 was the first release
+            "}
+            .to_string(),
+            // Lines of a multi-line value that look like a section and like the option
+            indoc::indoc! {"
+                [bumpversion]
+                message = Release {new_version}
+                  [bumpversion]
+                  current_version = 1.2.3
+                current_version = <version>
+            "}
+            .to_string(),
+            // A search for the key and the value, and the line endings of Windows
+            indoc::indoc! {"
+                [bumpversion]
+                current_version = <version>
+                search = current_version = {current_version}
+                replace = current_version = {new_version}
+            "}
+            .replace('\n', "\r\n"),
+            // A regular expression for the whole line, and lines that end in a carriage return
+            indoc::indoc! {r"
+                [bumpversion]
+                  current_version =  <version>
+                regex = True
+                search = ^(?P<key>\s*\w+ *= *){current_version}$
+                replace = ${{key}}{new_version}
+            "}
+            .replace('\n', "\r"),
+            // A version that the reader does not find
+            indoc::indoc! {"
+                [ bumpversion]
+                current_version = 1.2.3
+            "}
+            .to_string(),
+            indoc::indoc! {"
+                [bumpversion]
+                current_version = None
+                # 1.2.3
+            "}
+            .to_string(),
+        ] {
+            let before = ini.replace("<version>", "1.2.3");
+            let config = Config::from_ini(&before, 0, false, &mut vec![])?;
+            let version = config.and_then(|config| config.global.current_version);
+            let expected_version = ini.contains("<version>").then(|| "1.2.3".to_string());
+            similar_asserts::assert_eq!(version, expected_version, "{ini:?}");
+            similar_asserts::assert_eq!(bump(&before)?, ini.replace("<version>", "1.2.4"));
+        }
         Ok(())
     }
 }
