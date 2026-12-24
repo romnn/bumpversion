@@ -45,7 +45,7 @@ upper snake case: `--tag-name` reads `BUMPVERSION_TAG_NAME`, and `--no-commit` r
 | `--replace <template>` | The string to replace it with. |
 | `--regex`, `--no-regex` | Treat `--search` as a regex, or do not. Without a search from `--search` or `BUMPVERSION_SEARCH`, they have no effect. |
 | `--no-configured-files` | Skip the files named in the config. Only the config file is rewritten. |
-| `--ignore-missing-files`, `--no-ignore-missing-files` | Have no effect yet. See [Files to rewrite]({{< ref "/docs/configuration/files.md#missing-files-and-missing-versions" >}}). |
+| `--ignore-missing-files`, `--no-ignore-missing-files` | Go on when a configured file does not exist, or do not. An entry that sets `ignore_missing_files` itself keeps its value. |
 | `--ignore-missing-version`, `--no-ignore-missing-version` | Go on when a file does not contain the version, or do not. An entry that sets `ignore_missing_version` itself keeps its value. |
 
 ## Version control

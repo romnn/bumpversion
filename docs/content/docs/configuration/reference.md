@@ -30,7 +30,7 @@ These live in `[tool.bumpversion]` (TOML) or `[bumpversion]` (INI).
 | `search` | template | `{current_version}` |
 | `replace` | template | `{new_version}` |
 | `regex` | bool | `false`. `true` treats `search` as a regex. |
-| `ignore_missing_files` | bool | `false`. Has no effect yet; see [Files to rewrite]({{< ref "/docs/configuration/files.md#missing-files-and-missing-versions" >}}). |
+| `ignore_missing_files` | bool | `false`. `true` lets a bump go on when a configured file does not exist. |
 | `ignore_missing_version` | bool | `false`. `true` lets a bump go on when a file does not contain the version. |
 | `no_configured_files` | bool | `false`. Has no effect in the config file; use `--no-configured-files` on the command line. |
 
@@ -88,7 +88,7 @@ These go in a `[[tool.bumpversion.files]]` entry. Exactly one of `filename` and 
 | `search` | template | Overrides the global value for this file. |
 | `replace` | template | Overrides the global value for this file. |
 | `regex` | bool | Overrides the global value for this file. |
-| `ignore_missing_files` (alias `ignore_missing_file`) | bool | Has no effect yet. |
+| `ignore_missing_files` (alias `ignore_missing_file`) | bool | Overrides the global value for this file. |
 | `ignore_missing_version` | bool | Overrides the global value for this file. |
 
 Only these keys are per file. `tag`, `commit`, the hooks and the message templates are global.

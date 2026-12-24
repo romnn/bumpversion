@@ -353,7 +353,7 @@ pub struct BumpVersion<VCS, L> {
 }
 
 /// Whether every entry for a file allows that it does not exist.
-fn may_be_missing(changes: &[config::FileChange]) -> bool {
+fn may_be_missing(changes: &[config::FinalizedFileConfig]) -> bool {
     changes.iter().all(|change| change.ignore_missing_file)
 }
 
