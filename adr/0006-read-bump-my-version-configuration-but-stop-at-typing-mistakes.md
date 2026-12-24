@@ -38,6 +38,7 @@ A typing mistake is a wrong, missing or extra character, or two neighboring char
 
 **A `current_version` that the config sets always becomes the new version**, whatever the global `search` and `replace` say.
 It is the version of the next bump and has to be the one that this bump tagged.
+The same holds for a static `project.version` next to it in `pyproject.toml`, if it was the current version.
 
 A file that holds only sections of other tools is no bumpversion configuration, so the search goes on to the next file.
 

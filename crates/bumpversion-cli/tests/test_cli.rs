@@ -2697,7 +2697,7 @@ fn test_static_project_version_is_bumped() -> eyre::Result<()> {
         let bumped = fs::read_to_string(temp.path().join("pyproject.toml"))?.replace('"', "'");
         assert_eq!(bumped, pyproject(after, "1.2.4", entry).replace('"', "'"));
         assert_eq!(
-            stderr.contains(r#"project.version stays "0.9.0""#),
+            stderr.contains("project.version stays"),
             has_warning,
             "{stderr}"
         );
