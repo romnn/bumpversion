@@ -29,7 +29,7 @@ These live in `[tool.bumpversion]` (TOML) or `[bumpversion]` (INI).
 | --- | --- | --- |
 | `search` | template | `{current_version}` |
 | `replace` | template | `{new_version}` |
-| `regex` | bool | `false`. `true` treats `search` as a regex. |
+| `regex` | bool | `false`. `true` treats `search` as a regex, and `replace` as its replacement. |
 | `ignore_missing_files` | bool | `false`. `true` lets a bump go on when a configured file does not exist. |
 | `ignore_missing_version` | bool | `false`. `true` lets a bump go on when a file does not contain the version. |
 | `no_configured_files` | bool | `false`. Has no effect in the config file; use `--no-configured-files` on the command line. |

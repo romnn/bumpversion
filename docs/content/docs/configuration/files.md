@@ -31,8 +31,20 @@ replace = "{new_version}"
 So every occurrence of the current version string in the file becomes the new one. `search` matches
 the text literally, so a version such as `1.4.2` cannot have its dots act as regex wildcards.
 
-With `regex = true`, `search` is a regex and `$1` in `replace` refers to its first capture group.
-Write `$$` there for a literal dollar sign.
+With `regex = true`, `search` is a regex. Its `^` and `$` match at every line, and `.` also matches a
+line break, so write `[^\n]*` rather than `.*` for the rest of a line. `replace` refers to a capture
+group as Python does, with `\1`, `\g<1>` or `\g<name>`:
+
+```toml {title=".bumpversion.toml"}
+[[tool.bumpversion.files]]
+filename = "deploy.yaml"
+regex   = true
+search  = '(image: registry\.example\.com/widget:){current_version}'
+replace = '\g<1>{new_version}'
+```
+
+Use `\g<1>` when a version follows, because the version would continue the number in `\1`. Write `\\`
+for a backslash.
 
 ## Narrowing the match
 

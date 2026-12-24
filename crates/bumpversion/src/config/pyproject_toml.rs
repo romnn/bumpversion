@@ -1,6 +1,6 @@
 use crate::{
     config::{
-        self, Config, InputFile, file::FileConfig, global::GlobalConfig, regex::RegexTemplate,
+        self, Config, InputFile, file::FileConfig, global::GlobalConfig,
         version::VersionComponentSpec,
     },
     diagnostics::{FileId, Span},
@@ -362,7 +362,6 @@ pub fn as_bool<'de>(value: &'de toml::Value<'de>) -> Result<bool, ParseError> {
 
 pub(crate) fn parse_file<'de>(
     value: &'de toml::Value<'de>,
-    search_is_regex: Option<bool>,
 ) -> Result<(InputFile, FileConfig), ParseError> {
     let table = value.as_table().ok_or_else(|| ParseError::UnexpectedType {
         message: "file config must be a table".to_string(),
@@ -393,7 +392,7 @@ pub(crate) fn parse_file<'de>(
         }
     }?;
 
-    let file_config = parse_file_config(table, search_is_regex)?;
+    let file_config = parse_file_config(table)?;
     Ok((input_file, file_config))
 }
 
@@ -439,32 +438,13 @@ pub(crate) fn parse_part_config<'de>(
     })
 }
 
-fn parse_search_pattern<'de>(
-    table: &'de toml::value::Table<'de>,
-    is_regex: Option<bool>,
-) -> Result<(Option<bool>, Option<RegexTemplate>), ParseError> {
-    let search_is_regex_compat = table.get("regex").map(as_bool).transpose()?.or(is_regex);
-    let search = table
-        .get("search")
-        .map(|search| {
-            if search_is_regex_compat == Some(true) {
-                let format_string = as_format_string(search)?;
-                Ok(RegexTemplate::Regex(format_string))
-            } else {
-                let format_string = as_format_string(search)?;
-                Ok(RegexTemplate::Escaped(format_string))
-            }
-        })
-        .transpose()?;
-    Ok((search_is_regex_compat, search))
-}
-
 pub(crate) fn parse_global_config<'de>(
     table: &'de toml::value::Table<'de>,
-) -> Result<(Option<bool>, GlobalConfig), ParseError> {
+) -> Result<GlobalConfig, ParseError> {
     let current_version = table.get("current_version").map(as_string).transpose()?;
 
-    let (is_regex, search) = parse_search_pattern(table, None)?;
+    let search = table.get("search").map(as_format_string).transpose()?;
+    let regex = table.get("regex").map(as_bool).transpose()?;
 
     let allow_dirty = table.get("allow_dirty").map(as_bool).transpose()?;
     let parse_version_pattern = table.get("parse").map(as_regex).transpose()?;
@@ -530,43 +510,41 @@ pub(crate) fn parse_global_config<'de>(
         .transpose()?
         .map(|values| values.into_iter().map(PathBuf::from).collect());
 
-    Ok((
-        is_regex,
-        GlobalConfig {
-            allow_dirty,
-            current_version,
-            parse_version_pattern,
-            serialize_version_patterns,
-            search,
-            replace,
-            no_configured_files,
-            ignore_missing_files,
-            ignore_missing_version,
-            dry_run,
-            commit,
-            commit_all,
-            tag,
-            sign_tags,
-            tag_name,
-            tag_message,
-            commit_message,
-            commit_args,
-            // extra stuff
-            setup_hooks,
-            pre_commit_hooks,
-            post_commit_hooks,
-            included_paths,
-            excluded_paths,
-            additional_files,
-        },
-    ))
+    Ok(GlobalConfig {
+        allow_dirty,
+        current_version,
+        parse_version_pattern,
+        serialize_version_patterns,
+        search,
+        regex,
+        replace,
+        no_configured_files,
+        ignore_missing_files,
+        ignore_missing_version,
+        dry_run,
+        commit,
+        commit_all,
+        tag,
+        sign_tags,
+        tag_name,
+        tag_message,
+        commit_message,
+        commit_args,
+        // extra stuff
+        setup_hooks,
+        pre_commit_hooks,
+        post_commit_hooks,
+        included_paths,
+        excluded_paths,
+        additional_files,
+    })
 }
 
 pub(crate) fn parse_file_config<'de>(
     table: &'de toml::value::Table<'de>,
-    search_is_regex: Option<bool>,
 ) -> Result<FileConfig, ParseError> {
-    let (_, search) = parse_search_pattern(table, search_is_regex)?;
+    let search = table.get("search").map(as_format_string).transpose()?;
+    let regex = table.get("regex").map(as_bool).transpose()?;
     let parse_version_pattern = table.get("parse").map(as_regex).transpose()?;
     let serialize_version_patterns = table
         .get("serialize")
@@ -601,6 +579,7 @@ pub(crate) fn parse_file_config<'de>(
         parse_version_pattern,
         serialize_version_patterns,
         search,
+        regex,
         replace,
         ignore_missing_file,
         ignore_missing_version,
@@ -643,14 +622,14 @@ impl Config {
             return Ok(None);
         }
 
-        let (is_regex_compat, global_file_config) = parse_global_config(table)?;
+        let global_file_config = parse_global_config(table)?;
 
         let files = match table.get("files") {
             None => vec![],
             Some(value) => match value.as_ref() {
                 toml::value::ValueInner::Array(array) => array
                     .iter()
-                    .map(|value| parse_file(value, is_regex_compat))
+                    .map(parse_file)
                     .collect::<Result<Vec<(InputFile, FileConfig)>, _>>()?,
                 _ => {
                     return Err(ParseError::UnexpectedType {
@@ -795,7 +774,7 @@ pub mod tests {
             files: [(
                 InputFile::Path("config.ini".into()),
                 FileConfig {
-                    search: Some(RegexTemplate::Escaped(
+                    search: Some(
                         [
                             Value::String(
                                 indoc::indoc! {"
@@ -807,7 +786,7 @@ pub mod tests {
                         ]
                         .into_iter()
                         .collect(),
-                    )),
+                    ),
                     replace: Some(
                         indoc::indoc! {r"
                         [myproject]
@@ -1193,19 +1172,27 @@ pub mod tests {
                 (
                     InputFile::Path("CHANGELOG.md".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped([
-                            Value::String("Unreleased".to_string()),
-                        ].into_iter().collect())),
+                        search: Some(
+                            [
+                                Value::String("Unreleased".to_string()),
+                            ]
+                            .into_iter()
+                            .collect(),
+                        ),
                         ..FileConfig::empty()
                     },
                 ),
                 (
                     InputFile::Path("CHANGELOG.md".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped([
-                            Value::Argument("current_version".to_string()),
-                            Value::String("...HEAD".to_string()),
-                        ].into_iter().collect())),
+                        search: Some(
+                            [
+                                Value::Argument("current_version".to_string()),
+                                Value::String("...HEAD".to_string()),
+                            ]
+                            .into_iter()
+                            .collect(),
+                        ),
                         replace: Some("{current_version}...{new_version}".to_string()),
                         ..FileConfig::empty()
                     },
@@ -1213,10 +1200,14 @@ pub mod tests {
                 (
                     InputFile::Path("action.yml".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped([
-                            Value::String("bump-my-version==".to_string()),
-                            Value::Argument("current_version".to_string()),
-                        ].into_iter().collect())),
+                        search: Some(
+                            [
+                                Value::String("bump-my-version==".to_string()),
+                                Value::Argument("current_version".to_string()),
+                            ]
+                            .into_iter()
+                            .collect(),
+                        ),
                         replace: Some("bump-my-version=={new_version}".to_string()),
                         ..FileConfig::empty()
                     },
@@ -1224,11 +1215,15 @@ pub mod tests {
                 (
                     InputFile::Path("Dockerfile".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Regex([
-                            Value::String(r"created=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z".to_string())
-                        ].into_iter().collect())),
+                        search: Some(
+                            [
+                                Value::String(r"created=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z".to_string())
+                            ]
+                            .into_iter()
+                            .collect(),
+                        ),
+                        regex: Some(true),
                         replace: Some("created={utcnow:%Y-%m-%dT%H:%M:%SZ}".to_string()),
-                        // is_regex: Some(true),
                         ..FileConfig::empty()
                     },
                 ),
@@ -1416,11 +1411,11 @@ pub mod tests {
                 (
                     InputFile::Path("CHANGELOG.md".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [Value::String(r"**unreleased**".to_string())]
                                 .into_iter()
                                 .collect(),
-                        )),
+                        ),
                         replace: Some(
                             indoc::indoc! {
                             r"
@@ -1752,25 +1747,25 @@ pub mod tests {
                 (
                     InputFile::Path("CHANGELOG.md".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [Value::String("Unreleased".to_string())]
                                 .into_iter()
                                 .collect(),
-                        )),
+                        ),
                         ..FileConfig::empty()
                     },
                 ),
                 (
                     InputFile::Path("CHANGELOG.md".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [
                                 Value::Argument("current_version".to_string()),
                                 Value::String("...HEAD".to_string()),
                             ]
                             .into_iter()
                             .collect(),
-                        )),
+                        ),
                         replace: Some("{current_version}...{new_version}".to_string()),
                         ..FileConfig::empty()
                     },
@@ -1778,14 +1773,14 @@ pub mod tests {
                 (
                     InputFile::Path("action.yml".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [
                                 Value::String("bump-my-version==".to_string()),
                                 Value::Argument("current_version".to_string()),
                             ]
                             .into_iter()
                             .collect(),
-                        )),
+                        ),
                         replace: Some("bump-my-version=={new_version}".to_string()),
                         ..FileConfig::empty()
                     },
@@ -1793,15 +1788,15 @@ pub mod tests {
                 (
                     InputFile::Path("Dockerfile".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Regex(
+                        search: Some(
                             [Value::String(
                                 r"created=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z".to_string(),
                             )]
                             .into_iter()
                             .collect(),
-                        )),
+                        ),
+                        regex: Some(true),
                         replace: Some(r"created={utcnow:%Y-%m-%dT%H:%M:%SZ}".to_string()),
-                        // regex: Some(true),
                         ..FileConfig::empty()
                     },
                 ),
@@ -1832,11 +1827,11 @@ pub mod tests {
                 allow_dirty: Some(true),
                 tag: Some(true),
                 sign_tags: Some(false),
-                search: Some(RegexTemplate::Escaped(
+                search: Some(
                     [Value::Argument("current_version".to_string()),]
                         .into_iter()
                         .collect()
-                )),
+                ),
                 replace: Some("{new_version}".to_string()),
                 tag_name: Some(PythonFormatString(vec![Value::Argument(
                     "new_version".to_string()
@@ -1869,6 +1864,7 @@ pub mod tests {
                 setup_hooks: Some(vec![]),
                 post_commit_hooks: Some(vec![]),
                 dry_run: Some(false),
+                regex: Some(false),
                 no_configured_files: Some(false),
                 ..GlobalConfig::empty()
             },
