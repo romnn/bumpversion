@@ -11,6 +11,9 @@ The INI layout uses the same names, with different sections; see
 [Config file formats]({{< ref "/docs/configuration/formats.md#ini" >}}). Most global
 settings also have a command-line flag, listed in the [CLI reference]({{< ref "/docs/commands/cli-reference.md" >}}).
 
+A key with a typing mistake, such as `commits` or `commit-args`, is an error. Any other key that is not
+on this page is ignored with a warning.
+
 ## Global keys
 
 These live in `[tool.bumpversion]` (TOML) or `[bumpversion]` (INI).

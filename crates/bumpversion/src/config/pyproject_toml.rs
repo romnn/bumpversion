@@ -1,6 +1,6 @@
 use crate::{
     config::{
-        self, Config, InputFile, file::FileConfig, global::GlobalConfig,
+        self, Config, InputFile, file::FileConfig, global::GlobalConfig, keys::KnownKeys,
         version::VersionComponentSpec,
     },
     diagnostics::{FileId, Span},
@@ -76,6 +76,9 @@ pub enum ParseError {
         /// Source span of the offending value.
         span: Span,
     },
+    /// A key is misspelled.
+    #[error(transparent)]
+    MisspelledKey(config::keys::MisspelledKey),
     /// TOML parse error.
     #[error(transparent)]
     Toml {
@@ -175,6 +178,7 @@ mod diagnostics {
                         "}]);
                     vec![diagnostic]
                 }
+                Self::MisspelledKey(source) => source.to_diagnostics(file_id),
                 Self::Toml { source } => {
                     vec![source.to_diagnostic(file_id)]
                 }
@@ -360,8 +364,43 @@ pub fn as_bool<'de>(value: &'de toml::Value<'de>) -> Result<bool, ParseError> {
     })
 }
 
+/// A table of the config, which keeps track of the keys that are read from it.
+struct ConfigTable<'de> {
+    table: &'de toml::value::Table<'de>,
+    known: KnownKeys,
+}
+
+impl<'de> ConfigTable<'de> {
+    fn new(table: &'de toml::value::Table<'de>) -> Self {
+        Self {
+            table,
+            known: KnownKeys::default(),
+        }
+    }
+
+    fn get(&mut self, key: &'static str) -> Option<&'de toml::Value<'de>> {
+        self.known.add(key);
+        self.table.get(key)
+    }
+
+    /// Fail at a misspelled key, and warn about any other key that has not been read.
+    fn check_keys(
+        &self,
+        file_id: FileId,
+        diagnostics: &mut Vec<Diagnostic<FileId>>,
+    ) -> Result<(), ParseError> {
+        let keys = self.table.keys();
+        let keys = keys.map(|key| (key.name.as_ref(), key.span.into()));
+        self.known
+            .check(keys, file_id, diagnostics)
+            .map_err(ParseError::MisspelledKey)
+    }
+}
+
 pub(crate) fn parse_file<'de>(
     value: &'de toml::Value<'de>,
+    file_id: FileId,
+    diagnostics: &mut Vec<Diagnostic<FileId>>,
 ) -> Result<(InputFile, FileConfig), ParseError> {
     let table = value.as_table().ok_or_else(|| ParseError::UnexpectedType {
         message: "file config must be a table".to_string(),
@@ -369,8 +408,12 @@ pub(crate) fn parse_file<'de>(
         found: value.into(),
         span: value.span.into(),
     })?;
+    let mut table = ConfigTable::new(table);
     let file_name = table.get("filename").map(as_string).transpose()?;
     let glob_pattern = table.get("glob").map(as_string).transpose()?;
+    let exclude_patterns = table.get("glob_exclude").map(as_string_array).transpose()?;
+    let file_config = parse_file_config(&mut table)?;
+    table.check_keys(file_id, diagnostics)?;
 
     let input_file = match (file_name, glob_pattern) {
         (Some(_), Some(_)) => Err(ParseError::InvalidConfiguration {
@@ -383,21 +426,19 @@ pub(crate) fn parse_file<'de>(
             span: value.span.into(),
         }),
         (Some(file_name), None) => Ok(InputFile::Path(file_name.into())),
-        (None, Some(glob_pattern)) => {
-            let exclude_patterns = table.get("glob_exclude").map(as_string_array).transpose()?;
-            Ok(InputFile::GlobPattern {
-                pattern: glob_pattern,
-                exclude_patterns,
-            })
-        }
+        (None, Some(glob_pattern)) => Ok(InputFile::GlobPattern {
+            pattern: glob_pattern,
+            exclude_patterns,
+        }),
     }?;
 
-    let file_config = parse_file_config(table)?;
     Ok((input_file, file_config))
 }
 
 pub(crate) fn parse_part_config<'de>(
     value: &'de toml::value::Value<'de>,
+    file_id: FileId,
+    diagnostics: &mut Vec<Diagnostic<FileId>>,
 ) -> Result<VersionComponentSpec, ParseError> {
     let table = value.as_table().ok_or_else(|| ParseError::UnexpectedType {
         message: "part config must be a table".to_string(),
@@ -405,6 +446,7 @@ pub(crate) fn parse_part_config<'de>(
         found: value.into(),
         span: value.span.into(),
     })?;
+    let mut table = ConfigTable::new(table);
     let independent = table.get("independent").map(as_bool).transpose()?;
     let optional_value = table
         .get("optional_value")
@@ -426,6 +468,7 @@ pub(crate) fn parse_part_config<'de>(
         .unwrap_or_default();
     let calver_format = table.get("calver_format").map(as_string).transpose()?;
     let depends_on = table.get("depends_on").map(as_string).transpose()?;
+    table.check_keys(file_id, diagnostics)?;
 
     Ok(VersionComponentSpec {
         independent,
@@ -438,9 +481,7 @@ pub(crate) fn parse_part_config<'de>(
     })
 }
 
-pub(crate) fn parse_global_config<'de>(
-    table: &'de toml::value::Table<'de>,
-) -> Result<GlobalConfig, ParseError> {
+fn parse_global_config(table: &mut ConfigTable<'_>) -> Result<GlobalConfig, ParseError> {
     let current_version = table.get("current_version").map(as_string).transpose()?;
 
     let search = table.get("search").map(as_format_string).transpose()?;
@@ -540,9 +581,7 @@ pub(crate) fn parse_global_config<'de>(
     })
 }
 
-pub(crate) fn parse_file_config<'de>(
-    table: &'de toml::value::Table<'de>,
-) -> Result<FileConfig, ParseError> {
+fn parse_file_config(table: &mut ConfigTable<'_>) -> Result<FileConfig, ParseError> {
     let search = table.get("search").map(as_format_string).transpose()?;
     let regex = table.get("regex").map(as_bool).transpose()?;
     let parse_version_pattern = table.get("parse").map(as_regex).transpose()?;
@@ -596,9 +635,9 @@ impl Config {
     /// Returns [`ParseError`] if the bumpversion table contains an invalid configuration value.
     pub fn from_pyproject_value(
         config: &toml::Value,
-        _file_id: FileId,
+        file_id: FileId,
         _strict: bool,
-        _diagnostics: &mut [Diagnostic<FileId>],
+        diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<Option<Self>, ParseError> {
         let Some((_, config)) = config
             .as_table()
@@ -622,14 +661,15 @@ impl Config {
             return Ok(None);
         }
 
-        let global_file_config = parse_global_config(table)?;
+        let mut table = ConfigTable::new(table);
+        let global_file_config = parse_global_config(&mut table)?;
 
         let files = match table.get("files") {
             None => vec![],
             Some(value) => match value.as_ref() {
                 toml::value::ValueInner::Array(array) => array
                     .iter()
-                    .map(parse_file)
+                    .map(|value| parse_file(value, file_id, diagnostics))
                     .collect::<Result<Vec<(InputFile, FileConfig)>, _>>()?,
                 _ => {
                     return Err(ParseError::UnexpectedType {
@@ -648,7 +688,7 @@ impl Config {
                 toml::value::ValueInner::Table(table) => table
                     .iter()
                     .map(|(key, value)| {
-                        let part_config = parse_part_config(value)?;
+                        let part_config = parse_part_config(value, file_id, diagnostics)?;
                         Ok((key.name.to_string(), part_config))
                     })
                     .collect::<Result<Vec<(String, VersionComponentSpec)>, _>>()?
@@ -664,6 +704,8 @@ impl Config {
                 }
             },
         };
+
+        table.check_keys(file_id, diagnostics)?;
 
         Ok(Some(Self {
             global: global_file_config,
@@ -681,7 +723,7 @@ impl Config {
         config: &str,
         file_id: FileId,
         strict: bool,
-        diagnostics: &mut [Diagnostic<FileId>],
+        diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<Option<Self>, ParseError> {
         let config = toml_span::parse(config).map_err(|source| ParseError::Toml { source })?;
         Self::from_pyproject_value(&config, file_id, strict, diagnostics)

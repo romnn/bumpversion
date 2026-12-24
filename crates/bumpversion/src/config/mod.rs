@@ -10,6 +10,8 @@ pub mod file;
 pub mod global;
 /// INI parser and compatibility handling.
 pub mod ini;
+/// The keys of a config table and typing mistakes in them.
+pub mod keys;
 /// `pyproject.toml` parsing.
 pub mod pyproject_toml;
 /// Regex wrapper types and templates.

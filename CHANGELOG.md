@@ -24,6 +24,7 @@
 - **Breaking: A line in an INI config that is indented farther than the option above it continues the value, also when it is in brackets.** An indented `[skip ci]` in a multi-line `message` used to start a section. Section headers belong at the start of the line.
 - **A bump rewrites the `current_version` of an INI config where it reads it.** With a key in upper case, a line ending in a carriage return alone or a second `[bumpversion]` section, the config used to stay at the old version or another line changed.
 - **Breaking: A misspelled bumpversion section in an INI config stops the bump.** With one such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`, the release could go ahead without that file.
+- **Breaking: A misspelled key in the config stops every command.** With `commits = true`, a bump used to go ahead without a commit. Any other unknown key prints a warning.
 - **Breaking: The options under `[DEFAULT]` in an INI config apply to every section that does not set them**, as in bump-my-version. They used to be ignored, and so did options before the first section, which now count as defaults too.
 - **Breaking: `regex = True` in `[bumpversion]` of an INI config applies to the file sections before it as well.** Their `search` used to be taken literally. Set `regex = False` in a file section whose `search` is literal text.
 - **Breaking: `search` and `regex` are inherited separately.** A file entry that sets only `regex` applies it to the global `search`, and `--regex` applies to a `search` from the config.

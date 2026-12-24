@@ -2767,6 +2767,113 @@ fn test_entries_are_limited_to_some_components() -> eyre::Result<()> {
     Ok(())
 }
 
+/// A TOML and an INI config with one key each in the global table, a file entry and a component.
+fn configs_with_keys([global, file, part]: [&str; 3]) -> [(&'static str, String); 2] {
+    let toml = formatdoc! {r#"
+        [tool.bumpversion]
+        current_version = "1.2.3"
+        {global} = true
+
+        [[tool.bumpversion.files]]
+        filename = "VERSION"
+        {file} = "{{new_version}}"
+
+        [tool.bumpversion.parts.patch]
+        {part} = "0"
+    "#};
+    let ini = formatdoc! {"
+        [DEFAULT]
+        replaces = an option for other tools
+
+        [bumpversion]
+        current_version = 1.2.3
+        {global} = True
+
+        [bumpversion:file:VERSION]
+        {file} = {{new_version}}
+
+        [bumpversion:part:patch]
+        {part} = 0
+    "};
+    [(".bumpversion.toml", toml), (".bumpversion.cfg", ini)]
+}
+
+/// Run `show current_version` with a config and return whether it succeeds and what it prints.
+fn show_current_version(name: &str, config: &str) -> eyre::Result<(bool, String, String)> {
+    let temp = repo_with(name, config)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(temp.path())
+        .args(["--color", "never", "show", "current_version"])
+        .output()?;
+    Ok((
+        output.status.success(),
+        String::from_utf8(output.stdout)?,
+        String::from_utf8(output.stderr)?,
+    ))
+}
+
+/// A misspelled key stops every command and is shown where it is, with the closest known key.
+#[test]
+fn test_misspelled_keys_are_errors() -> eyre::Result<()> {
+    for (keys, key, expected) in [
+        (["commits", "replace", "first_value"], "commits", "commit"),
+        (
+            ["allow-dirt", "replace", "first_value"],
+            "allow-dirt",
+            "allow_dirty",
+        ),
+        // Not `sign_tag`, which is a key as well
+        (
+            ["sign-tags", "replace", "first_value"],
+            "sign-tags",
+            "sign_tags",
+        ),
+        (["commit", "replaces", "first_value"], "replaces", "replace"),
+        (
+            ["commit", "replace", "first-value"],
+            "first-value",
+            "first_value",
+        ),
+    ] {
+        for (name, config) in configs_with_keys(keys) {
+            let (success, _, stderr) = show_current_version(name, &config)?;
+            assert!(!success, "{name} {key}");
+            assert!(
+                stderr.contains(&format!("unknown config key `{key}`"))
+                    && stderr.contains(&format!("│ {key} = "))
+                    && stderr.contains(&format!("did you mean `{expected}`?")),
+                "{name} {key}: {stderr}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A key that is not close to a known one can be of a newer bump-my-version, so it is a warning.
+#[test]
+fn test_unsupported_keys_are_warnings() -> eyre::Result<()> {
+    for (keys, unsupported) in [
+        (["commit", "replace", "first_value"], &[][..]),
+        (
+            ["moveable_tags", "key_path", "source"],
+            &["key_path", "moveable_tags", "source"],
+        ),
+    ] {
+        for (name, config) in configs_with_keys(keys) {
+            let (success, stdout, stderr) = show_current_version(name, &config)?;
+            assert_eq!((success, &*stdout), (true, "1.2.3\n"), "{name}: {stderr}");
+            let mut warnings: Vec<&str> = stderr
+                .lines()
+                .filter_map(|line| line.strip_prefix("warning: unknown config key `"))
+                .filter_map(|line| line.strip_suffix('`'))
+                .collect();
+            warnings.sort_unstable();
+            assert_eq!(warnings, unsupported, "{name}");
+        }
+    }
+    Ok(())
+}
+
 /// `excluded_paths` and `--no-configured-files` select a file by the path that its entry spells,
 /// which for a symlink is not the path of its target.
 #[cfg(unix)]
