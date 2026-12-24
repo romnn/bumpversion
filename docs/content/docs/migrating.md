@@ -50,9 +50,5 @@ instead of `[bumpversion:file:VERSION]`, is an error. bump-my-version ignores it
 left unchanged. [INI]({{< ref "/docs/configuration/formats.md#ini" >}}) says which sections count as
 misspelled.
 
-An INI config, `setup.cfg` or `.bumpversion.cfg`, also makes the reader print lines that start with
-`=>` to stdout, before the output of `bumpversion show`. [Inspecting values]({{< ref "/docs/commands/show.md#show" >}})
-shows how a script keeps only the value.
-
 A bump prints no report unless you pass `-v`; see
 [Verbosity]({{< ref "/docs/commands/cli-reference.md#verbosity" >}}).

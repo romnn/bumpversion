@@ -18,4 +18,10 @@
 - **A hook with an apostrophe in a comment runs.** It used to be refused as an unclosed quote.
 - **A `commit_args` with an unclosed quote is an error.** It used to be ignored.
 - **When an absolute `filename` is a symlink, the file it leads to is part of the release commit.** Only the link was staged, so the commit left the change out.
-- **Breaking: A misspelled bumpversion section in an INI config stops the bump.** One such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]` used to be ignored, so the release could go ahead without that file.
+- **Reading an INI config prints nothing to stdout.** `VERSION=$(bumpversion show current_version)` used to capture lines such as `=> section: bumpversion` as well.
+- **A non-breaking space before a value in an INI config no longer crashes every command.**
+- **Breaking: A line in an INI config that is indented farther than the option above it continues the value, also when it is in brackets.** An indented `[skip ci]` in a multi-line `message` used to start a section. Section headers belong at the start of the line.
+- **A bump rewrites the `current_version` of an INI config where it reads it.** With a key in upper case, a line ending in a carriage return alone or a second `[bumpversion]` section, the config used to stay at the old version or another line changed.
+- **A bump warns when the global `search` does not match the `current_version` line of an INI config, which then keeps the old version.** It used to say nothing.
+- **Breaking: The global `search` sees the `current_version` line of an INI config without its line ending.** A regular expression that matched the line ending there has to end in `$` instead, and its `replace` must not add the line ending back.
+- **Breaking: A misspelled bumpversion section in an INI config stops the bump.** With one such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`, the release could go ahead without that file.

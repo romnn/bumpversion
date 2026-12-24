@@ -122,16 +122,14 @@ fn parse_config(
             res.map_err(|source| config::Error::Toml { source, path })
         }
         config::ConfigFormat::BumpversionCfg => {
-            let options = config::ini::Options::default();
-            let res = config::Config::from_ini(contents, options, file_id, diagnostics);
+            let res = config::Config::from_ini(contents, file_id, diagnostics);
             if let Err(ref err) = res {
                 diagnostics.extend(err.to_diagnostics(file_id));
             }
             res.map_err(|source| config::Error::Ini { source, path })
         }
         config::ConfigFormat::SetupCfg => {
-            let options = config::ini::Options::default();
-            let res = config::Config::from_setup_cfg_ini(contents, options, file_id, diagnostics);
+            let res = config::Config::from_setup_cfg_ini(contents, file_id, diagnostics);
             if let Err(ref err) = res {
                 diagnostics.extend(err.to_diagnostics(file_id));
             }

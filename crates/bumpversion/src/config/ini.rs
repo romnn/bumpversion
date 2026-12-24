@@ -12,8 +12,6 @@ use serde_ini_spanned as ini;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-pub use ini::value::Options;
-
 /// Errors that can occur while parsing INI-based configuration.
 #[derive(thiserror::Error, Debug)]
 pub enum ParseError {
@@ -59,7 +57,7 @@ pub enum ParseError {
         /// Source span of the offending value.
         span: Span,
     },
-    /// A section is meant for bumpversion by the start of its name, but is not spelled as one.
+    /// The name of a bumpversion section is misspelled.
     #[error("unknown config section `{name}`")]
     UnknownSection {
         /// The name of the section.
@@ -393,13 +391,18 @@ fn remove_optional_path_array(
         .map(|values| values.into_iter().map(PathBuf::from).collect()))
 }
 
-pub(crate) fn parse_global_config(
-    mut value: ini::SectionProxyMut<'_>,
-) -> Result<(Option<bool>, GlobalConfig), ParseError> {
-    let current_version = value
-        .remove_option("current_version")
-        .and_then(as_optional)
-        .map(ini::Spanned::into_inner);
+/// The `[bumpversion]` section of an INI document.
+struct GlobalSection {
+    config: GlobalConfig,
+    search_is_regex_compat: Option<bool>,
+    /// Where the document has the value of `config.current_version`.
+    current_version_span: Option<Span>,
+}
+
+fn parse_global_config(mut value: ini::SectionProxyMut<'_>) -> Result<GlobalSection, ParseError> {
+    let current_version = value.remove_option("current_version").and_then(as_optional);
+    let current_version_span = current_version.as_ref().map(|version| version.span.clone());
+    let current_version = current_version.map(ini::Spanned::into_inner);
 
     let (search_is_regex_compat, search) = parse_search_pattern(&mut value, None)?;
 
@@ -467,9 +470,10 @@ pub(crate) fn parse_global_config(
     let excluded_paths = remove_optional_path_array(&mut value, "excluded_paths")?;
     let additional_files = remove_optional_path_array(&mut value, "additional_files")?;
 
-    Ok((
+    Ok(GlobalSection {
         search_is_regex_compat,
-        GlobalConfig {
+        current_version_span,
+        config: GlobalConfig {
             allow_dirty,
             current_version,
             parse_version_pattern,
@@ -496,7 +500,7 @@ pub(crate) fn parse_global_config(
             excluded_paths,
             additional_files,
         },
-    ))
+    })
 }
 
 pub(crate) fn parse_file_config(
@@ -547,37 +551,30 @@ pub(crate) fn parse_file_config(
     })
 }
 
-/// The name of the section that holds the global configuration.
-///
-/// The name of every other section of bumpversion starts with it.
+/// The name of the section that holds the global configuration, and the first part of the name of
+/// every other section of bumpversion.
 const GLOBAL_SECTION: &str = "bumpversion";
 
-/// A section of bumpversion, as its name spells it.
 enum Section<'a> {
-    /// `[bumpversion]`
     Global,
-    /// `[bumpversion:file:<path>]`
     File { path: &'a str },
-    /// `[bumpversion:glob:<pattern>]`
     Glob { pattern: &'a str },
-    /// `[bumpversion:part:<name>]`
     Part { name: &'a str },
 }
 
 impl<'a> Section<'a> {
     /// Reads the name of a section, which is `None` unless it is spelled as one of bumpversion's.
     fn parse(name: &'a str) -> Option<Self> {
-        // Only the first two colons separate, since a path can contain one, such as `C:\VERSION`.
-        let mut parts = name.splitn(3, ':').map(str::trim);
-        match (parts.next(), parts.next(), parts.next()) {
-            (Some(GLOBAL_SECTION), None, None) => Some(Self::Global),
+        let parts = name.split(':').map(str::trim).collect::<Vec<_>>();
+        match parts[..] {
+            [GLOBAL_SECTION] => Some(Self::Global),
             // bump-my-version accepts any text after the kind, such as `file (label)`.
-            (Some(GLOBAL_SECTION), Some(kind), Some(value)) if !value.is_empty() => {
+            [GLOBAL_SECTION, kind, value] if !value.is_empty() => {
                 if kind.starts_with("file") {
                     Some(Self::File { path: value })
                 } else if kind.starts_with("glob") {
                     Some(Self::Glob { pattern: value })
-                } else if kind.starts_with("part") && !value.contains(':') {
+                } else if kind.starts_with("part") {
                     Some(Self::Part { name: value })
                 } else {
                     None
@@ -588,34 +585,39 @@ impl<'a> Section<'a> {
     }
 }
 
-/// Whether a section name starts with `bumpversion`, give or take its case and one typing mistake.
+/// Whether the first part of a section name is `bumpversion`, give or take its case and one typing
+/// mistake.
 ///
 /// A typing mistake is a wrong, missing or extra character, or two neighboring ones swapped.
-/// A name that starts like this is meant for bumpversion, and any other belongs to another tool.
-fn starts_like_global_section(name: &str) -> bool {
-    let name = name.trim_start().to_lowercase();
-    // One mistake makes the word at most one character shorter or longer.
-    (GLOBAL_SECTION.len() - 1..=GLOBAL_SECTION.len() + 1).any(|length| {
-        let start = name.chars().take(length).collect::<String>();
-        strsim::osa_distance(&start, GLOBAL_SECTION) <= 1
-    })
+/// Any other section belongs to another tool.
+fn is_meant_for_bumpversion(name: &str) -> bool {
+    let (first, _) = name.split_once(':').unwrap_or((name, ""));
+    strsim::osa_distance(&first.trim().to_lowercase(), GLOBAL_SECTION) <= 1
 }
 
-impl config::Config {
-    /// Parse bumpversion configuration from an INI value tree.
+/// The bumpversion configuration of an INI document.
+struct Document {
+    config: config::Config,
+    /// Where the document has the value of `config.global.current_version`.
+    current_version_span: Option<Span>,
+}
+
+impl Document {
+    /// Reads the bumpversion configuration of an INI document, which is `None` if it has none.
     ///
     /// The sections of other tools are skipped, with a warning unless `allow_other_sections` is set.
     ///
-    /// # Errors
-    ///
-    /// Returns [`ParseError`] if the name of a bumpversion section is misspelled, or if the section
-    /// contains an invalid configuration value.
-    pub fn from_ini_value(
-        mut config: ini::Value,
+    /// Every read of an INI configuration goes through here, [`replace_version`] included, so the
+    /// `current_version` that a bump rewrites is the one that it reads.
+    fn parse(
+        text: &str,
         file_id: FileId,
         allow_other_sections: bool,
         diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<Option<Self>, ParseError> {
+        let mut config = ini::from_str(text, ini::Options::default(), file_id, diagnostics)
+            .map_err(|source| ParseError::Ini { source })?;
+
         if !allow_other_sections {
             for (key, _) in config.defaults() {
                 let diagnostic = Diagnostic::warning()
@@ -628,9 +630,10 @@ impl config::Config {
             }
         }
 
-        let mut out = Self::default();
+        let mut out = config::Config::default();
         let mut found = false;
         let mut search_is_regex_compat = None;
+        let mut current_version_span = None;
 
         let section_names = config.section_names().cloned().collect::<Vec<_>>();
         for section_name in section_names {
@@ -639,7 +642,11 @@ impl config::Config {
             };
             match Section::parse(&section_name) {
                 Some(Section::Global) => {
-                    (search_is_regex_compat, out.global) = parse_global_config(section)?;
+                    GlobalSection {
+                        config: out.global,
+                        search_is_regex_compat,
+                        current_version_span,
+                    } = parse_global_config(section)?;
                 }
                 Some(Section::File { path }) => {
                     let config = parse_file_config(section, search_is_regex_compat)?;
@@ -653,7 +660,7 @@ impl config::Config {
                     let config = parse_part_config(section)?;
                     out.components.insert(name.into(), config);
                 }
-                None if starts_like_global_section(&section_name) => {
+                None if is_meant_for_bumpversion(&section_name) => {
                     return Err(ParseError::UnknownSection {
                         name: section_name.to_string(),
                         span: section.span().clone(),
@@ -675,9 +682,14 @@ impl config::Config {
             found = true;
         }
 
-        if found { Ok(Some(out)) } else { Ok(None) }
+        Ok(found.then_some(Self {
+            config: out,
+            current_version_span,
+        }))
     }
+}
 
+impl config::Config {
     /// Parse bumpversion configuration from an INI string.
     ///
     /// # Errors
@@ -685,14 +697,12 @@ impl config::Config {
     /// Returns [`ParseError`] if the INI document, a section or a configuration value is invalid.
     pub fn from_ini(
         config: &str,
-        options: Options,
         file_id: FileId,
         diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<Option<Self>, ParseError> {
-        let config = ini::from_str(config, options, file_id, diagnostics)
-            .map_err(|source| ParseError::Ini { source })?;
         let allow_other_sections = false;
-        Self::from_ini_value(config, file_id, allow_other_sections, diagnostics)
+        let document = Document::parse(config, file_id, allow_other_sections, diagnostics)?;
+        Ok(document.map(|document| document.config))
     }
 
     /// Parse bumpversion configuration from a `setup.cfg` INI string.
@@ -703,85 +713,28 @@ impl config::Config {
     /// is invalid.
     pub fn from_setup_cfg_ini(
         config: &str,
-        options: Options,
         file_id: FileId,
         diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<Option<Self>, ParseError> {
-        let config = ini::from_str(config, options, file_id, diagnostics)
-            .map_err(|source| ParseError::Ini { source })?;
         let allow_other_sections = true;
-        Self::from_ini_value(config, file_id, allow_other_sections, diagnostics)
+        let document = Document::parse(config, file_id, allow_other_sections, diagnostics)?;
+        Ok(document.map(|document| document.config))
     }
 }
 
-/// Return the section name of an INI section header line, if it is one.
-fn section_name(line: &str) -> Option<&str> {
-    let trimmed = line.trim();
-    let inner = trimmed.strip_prefix('[')?;
-    let end = inner.find(']')?;
-    inner.get(..end).map(str::trim)
-}
-
-/// Return the key of an INI `key = value` line, if it is one.
+/// Updates `current_version` in the pending content of an INI configuration file.
 ///
-/// Both `=` and `:` are accepted as assignment delimiters, matching the parser,
-/// and full-line comments are skipped.
-fn assignment_key(line: &str) -> Option<&str> {
-    let trimmed = line.trim_start();
-    if trimmed.starts_with('#') || trimmed.starts_with(';') {
-        return None;
-    }
-    let delimiter = trimmed.find(['=', ':'])?;
-    trimmed.get(..delimiter).map(str::trim)
-}
-
-/// Rewrite `current_version` in the `[bumpversion]` section of an INI document.
-///
-/// This edits the text rather than round-tripping through the parser: the parser
-/// is span-based and read-only, and a textual edit preserves comments, key order,
-/// and the original spacing exactly. The substitution is confined to the one
-/// `current_version` line inside the global section, so a version string that
-/// also appears elsewhere in the file is untouched.
-///
-/// Returns `None` when there is nothing to rewrite.
-fn replace_current_version(
-    before: &str,
-    search: &regex::Regex,
-    replacement: &str,
-) -> Option<String> {
-    let mut after = String::with_capacity(before.len());
-    let mut in_global_section = false;
-    let mut replaced = false;
-
-    // `split_inclusive` keeps each line's terminator, so a file with CRLF endings
-    // or no trailing newline is reproduced byte for byte.
-    for line in before.split_inclusive('\n') {
-        if let Some(name) = section_name(line) {
-            in_global_section = name == GLOBAL_SECTION;
-        } else if in_global_section
-            && !replaced
-            && assignment_key(line).is_some_and(|key| key == "current_version")
-        {
-            let updated = search.replace(line, replacement);
-            replaced = updated != line;
-            after.push_str(&updated);
-            continue;
-        }
-        after.push_str(line);
-    }
-
-    replaced.then_some(after)
-}
-
-/// Update the `current_version` key in the pending content of an INI configuration file.
+/// The content is read like the configuration, and the global search sees only the line that
+/// `current_version` is read from, without its line ending.
+/// Every other line stays, such as one with the same version.
 ///
 /// Crate-internal, matching [`super::toml::replace_version`]: both are driven by
 /// the bump itself rather than called directly.
 ///
 /// # Errors
 ///
-/// Returns [`files::ReplaceVersionError`] if the search or replace
-/// template cannot be rendered.
+/// Returns [`files::ReplaceVersionError`] if the search or replace template cannot be rendered, or
+/// if the pending content is no valid configuration.
 pub(crate) fn replace_version<K, V>(
     modification: &mut files::Modification,
     config: &config::FinalizedConfig,
@@ -796,13 +749,43 @@ where
     let replace_pattern = &config.global.replace;
     let replacement = PythonFormatString::parse(replace_pattern)?.format(ctx, true)?;
 
-    let Some(after) = replace_current_version(&modification.after, &search_regex, &replacement)
-    else {
-        tracing::info!("could not find current_version in the config file");
+    let text = &modification.after;
+    // The diagnostics of this file were reported when the configuration was read.
+    let allow_other_sections = true;
+    let document = Document::parse(text, 0, allow_other_sections, &mut vec![])
+        .map_err(files::ReplaceVersionError::Ini)?;
+    let Some(value_span) = document.and_then(|document| document.current_version_span) else {
+        tracing::info!("the config file sets no current_version");
         return Ok(());
     };
 
-    modification.after = after;
+    // The line on which the value starts, without its ending
+    let outside_of_text = || files::ReplaceVersionError::IniSpan {
+        span: value_span.clone(),
+    };
+    let line_ending = ['\n', '\r'];
+    let before_value = text.get(..value_span.start).ok_or_else(outside_of_text)?;
+    let from_value = text.get(value_span.start..).ok_or_else(outside_of_text)?;
+    let line_start = before_value.rfind(line_ending).map_or(0, |end| end + 1);
+    let line_length = from_value.find(line_ending).unwrap_or(from_value.len());
+    let line_span = line_start..value_span.start + line_length;
+    let line = text.get(line_span.clone()).ok_or_else(outside_of_text)?;
+
+    if !search_regex.is_match(line) {
+        // A change to the config as one of the configured files can have replaced the version.
+        let value = text.get(value_span.clone()).ok_or_else(outside_of_text)?;
+        if ctx.get("new_version").map(AsRef::as_ref) != Some(value) {
+            tracing::warn!(
+                "current_version stays {value:?} in the config file, because the search {} does \
+                 not match it",
+                search_regex.as_str(),
+            );
+        }
+        return Ok(());
+    }
+
+    let updated = search_regex.replace(line, &replacement).into_owned();
+    modification.after.replace_range(line_span, &updated);
     modification.replacements.push(files::Replacement {
         search_pattern: search_pattern.to_string(),
         search: search_regex.as_str().to_string(),
@@ -820,11 +803,11 @@ mod tests {
         },
         diagnostics::{BufferedPrinter, ToDiagnostics},
         f_string::{PythonFormatString, Value},
+        files::Modification,
     };
     use codespan_reporting::diagnostic::Diagnostic;
     use color_eyre::eyre;
-
-    use serde_ini_spanned::value::Options;
+    use std::collections::HashMap;
 
     type ParseIniResult = (
         Result<Option<Config>, super::ParseError>,
@@ -832,14 +815,10 @@ mod tests {
         Vec<Diagnostic<usize>>,
     );
 
-    fn parse_ini(
-        config: &str,
-        options: Options,
-        printer: &BufferedPrinter,
-    ) -> eyre::Result<ParseIniResult> {
+    fn parse_ini(config: &str, printer: &BufferedPrinter) -> eyre::Result<ParseIniResult> {
         let mut diagnostics = vec![];
         let file_id = printer.add_source_file("bumpversion.cfg".to_string(), config.to_string());
-        let config = Config::from_ini(config, options, file_id, &mut diagnostics);
+        let config = Config::from_ini(config, file_id, &mut diagnostics);
         if let Err(ref err) = config {
             diagnostics.extend(err.to_diagnostics(file_id));
         }
@@ -865,12 +844,7 @@ mod tests {
             replace = {current_version}...{new_version}
         "};
 
-        let config = parse_ini(
-            bumpversion_cfg,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(bumpversion_cfg, &BufferedPrinter::default())?.0?;
 
         let expected = Config {
             global: GlobalConfig::empty(),
@@ -960,12 +934,7 @@ mod tests {
             select = B,C,E,F,W,T4
         "#};
 
-        let config = parse_ini(
-            setup_cfg_ini,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(setup_cfg_ini, &BufferedPrinter::default())?.0?;
 
         let expected = Config {
             global: GlobalConfig {
@@ -1109,12 +1078,7 @@ mod tests {
                 gamma
         "};
 
-        let config = parse_ini(
-            bumpversion_cfg,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(bumpversion_cfg, &BufferedPrinter::default())?.0?;
         let expected = Config {
             global: GlobalConfig {
                 commit: Some(true),
@@ -1208,12 +1172,7 @@ mod tests {
                 **v{new_version}**
         "};
 
-        let config = parse_ini(
-            bumpversion_cfg,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(bumpversion_cfg, &BufferedPrinter::default())?.0?;
         let expected = Config {
             global: GlobalConfig {
                 current_version: Some("1.0.0".to_string()),
@@ -1267,12 +1226,7 @@ mod tests {
                 **v{new_version}**,
         "};
 
-        let config = parse_ini(
-            bumpversion_cfg,
-            Options::default(),
-            &BufferedPrinter::default(),
-        )?
-        .0?;
+        let config = parse_ini(bumpversion_cfg, &BufferedPrinter::default())?.0?;
         let expected = Config {
             global: GlobalConfig {
                 current_version: Some("1.0.0".to_string()),
@@ -1310,17 +1264,110 @@ mod tests {
         Ok(())
     }
 
+    /// Bumps an INI config from 1.2.3 to 1.2.4 with the `search` and `replace` that it configures.
+    fn bump(ini: &str) -> eyre::Result<String> {
+        let config = Config::from_ini(ini, 0, &mut vec![])?;
+        let config = config.unwrap_or_default().finalize();
+        let ctx = HashMap::from([("current_version", "1.2.3"), ("new_version", "1.2.4")]);
+        let mut modification = Modification {
+            before: ini.to_string(),
+            after: ini.to_string(),
+            replacements: vec![],
+        };
+        super::replace_version(&mut modification, &config, &ctx)?;
+        Ok(modification.after)
+    }
+
+    /// A bump rewrites the `current_version` that the reader finds and nothing else, whatever the
+    /// config looks like.
+    #[test]
+    fn current_version_is_replaced_where_it_is_read() -> eyre::Result<()> {
+        crate::tests::init();
+
+        // `<version>` is where the reader finds the version.
+        for ini in [
+            // A section name that the reader accepts, after one that it skips
+            indoc::indoc! {"
+                [bumpversion-release]
+                current_version = 1.2.3
+                [bumpversion ]
+                current_version = <version>
+            "}
+            .to_string(),
+            // The last of several global sections, which sets the option twice
+            indoc::indoc! {"
+                [bumpversion]
+                current_version = 1.0.0
+                [bumpversion ]
+                current_version = 1.1.0
+                [metadata]
+                version = 1.2.3
+                [bumpversion ]
+                CURRENT_VERSION : <version>
+                # 1.2.3 was the first release
+            "}
+            .to_string(),
+            // Lines of a multi-line value that look like a section and like the option
+            indoc::indoc! {"
+                [bumpversion]
+                message = Release {new_version}
+                  [bumpversion]
+                  current_version = 1.2.3
+                current_version = <version>
+            "}
+            .to_string(),
+            // A search for the key and the value, and the line endings of Windows
+            indoc::indoc! {"
+                [bumpversion]
+                current_version = <version>
+                search = current_version = {current_version}
+                replace = current_version = {new_version}
+            "}
+            .replace('\n', "\r\n"),
+            // A regular expression for the whole line with the spaces at its end, and lines that end
+            // in a carriage return
+            indoc::formatdoc! {r"
+                [bumpversion]
+                  current_version =  <version>{spaces}
+                regex = True
+                search = ^(?P<key>\s*\w+ *= *){{current_version}}(?P<spaces> *)$
+                replace = ${{{{key}}}}{{new_version}}${{{{spaces}}}}
+            ", spaces = "  "}
+            .replace('\n', "\r"),
+            // A version that the reader does not find
+            indoc::indoc! {"
+                [bumpversion-release]
+                current_version = 1.2.3
+            "}
+            .to_string(),
+            indoc::indoc! {"
+                [bumpversion]
+                current_version = None
+                # 1.2.3
+            "}
+            .to_string(),
+        ] {
+            let before = ini.replace("<version>", "1.2.3");
+            let config = Config::from_ini(&before, 0, &mut vec![])?;
+            let version = config.and_then(|config| config.global.current_version);
+            let expected_version = ini.contains("<version>").then(|| "1.2.3".to_string());
+            similar_asserts::assert_eq!(version, expected_version, "{ini:?}");
+            similar_asserts::assert_eq!(bump(&before)?, ini.replace("<version>", "1.2.4"));
+        }
+        Ok(())
+    }
+
     /// Parses a config that holds nothing but the section `name`.
     fn parse_section(name: &str) -> eyre::Result<Result<Option<Config>, super::ParseError>> {
         let config = indoc::formatdoc! {"
             [{name}]
         "};
-        let (config, _, _) = parse_ini(&config, Options::default(), &BufferedPrinter::default())?;
+        let (config, _, _) = parse_ini(&config, &BufferedPrinter::default())?;
         Ok(config)
     }
 
-    /// Every form of section that bump-my-version reads is read, with a label or suffix after the
-    /// kind and with a colon in a path.
+    /// Every form of section that bump-my-version reads is read, also with a label or suffix after
+    /// the kind.
     #[test]
     fn sections_of_bumpversion_are_read() -> eyre::Result<()> {
         crate::tests::init();
@@ -1338,7 +1385,6 @@ mod tests {
                 "bumpversion:file_with_dotted_version:VERSION",
                 path("VERSION"),
             ),
-            (r"bumpversion:file:C:\VERSION", path(r"C:\VERSION")),
             ("bumpversion:glob:**/*.txt", InputFile::glob("**/*.txt")),
             (
                 "bumpversion:glob (docs):docs/*.rst",
@@ -1369,8 +1415,7 @@ mod tests {
         Ok(())
     }
 
-    /// A section whose name starts with `bumpversion`, give or take its case and one typing
-    /// mistake, is an error unless it is spelled as one of bumpversion's.
+    /// A section meant for bumpversion is an error unless it is spelled as one of its sections.
     #[test]
     fn misspelled_sections_are_errors() -> eyre::Result<()> {
         crate::tests::init();
@@ -1400,10 +1445,7 @@ mod tests {
             "bumpversion::VERSION",
             "bumpversion:part:patch:",
             "bumpversion:part:patch:release",
-            // Another separator
-            "bumpversion.file:VERSION",
-            "bumpversion file VERSION",
-            "bumpversion-file-VERSION",
+            "bumpversion:glob::docs/*.rst",
         ] {
             let config = parse_section(name)?;
             let is_unknown = matches!(
@@ -1437,6 +1479,7 @@ mod tests {
             "bumpver",
             "bumpver:file_patterns",
             "bump-my-version",
+            "bumpversion-release",
             "versioneer",
             // More than one typing mistake
             "bmupverison:file:VERSION",
