@@ -693,11 +693,6 @@ where
     K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
     V: AsRef<str> + std::fmt::Debug,
 {
-    let search_pattern = &config.global.search;
-    let search_regex = search_pattern.format(ctx, true)?;
-    let replace_pattern = &config.global.replace;
-    let replacement = PythonFormatString::parse(replace_pattern)?.format(ctx, true)?;
-
     let text = &modification.after;
     // The diagnostics of this file were reported when the configuration was read.
     let allow_other_sections = true;
@@ -720,27 +715,11 @@ where
     let line_span = line_start..value_span.start + line_length;
     let line = text.get(line_span.clone()).ok_or_else(outside_of_text)?;
 
-    if !search_regex.is_match(line) {
-        // A change to the config as one of the configured files can have replaced the version.
-        let value = text.get(value_span.clone()).ok_or_else(outside_of_text)?;
-        if ctx.get("new_version").map(AsRef::as_ref) != Some(value) {
-            tracing::warn!(
-                "current_version stays {value:?} in the config file, because the search {} does \
-                 not match it",
-                search_regex.as_str(),
-            );
-        }
-        return Ok(());
+    let value = text.get(value_span.clone()).ok_or_else(outside_of_text)?;
+    if let Some((updated, replacement)) = config.replace_current_version(value, line, ctx)? {
+        modification.after.replace_range(line_span, &updated);
+        modification.replacements.push(replacement);
     }
-
-    let updated = search_regex.replace(line, &replacement).into_owned();
-    modification.after.replace_range(line_span, &updated);
-    modification.replacements.push(files::Replacement {
-        search_pattern: search_pattern.to_string(),
-        search: search_regex.as_str().to_string(),
-        replace_pattern: replace_pattern.clone(),
-        replace: replacement,
-    });
     Ok(())
 }
 

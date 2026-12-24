@@ -2285,6 +2285,7 @@ fn test_changes_to_one_file_add_up_in_config_order() -> eyre::Result<()> {
 
         [[tool.bumpversion.files]]
         filename = "UNCHANGED"
+        ignore_missing_version = true
     "#, version_file = dir.join("tools").join("..").join("VERSION").display()};
     fs::write(dir.join(".bumpversion.toml"), &config)?;
     fs::create_dir(dir.join("tools"))?;
@@ -2324,6 +2325,187 @@ fn test_changes_to_one_file_add_up_in_config_order() -> eyre::Result<()> {
             ".bumpversion.toml"
         ]
     );
+    Ok(())
+}
+
+/// A file without the searched text stops the bump before it writes, and a dry run says the same.
+/// `ignore_missing_version` lets the bump go on without that file.
+#[test]
+fn test_file_without_the_version_stops_the_bump_before_it_writes() -> eyre::Result<()> {
+    let config = |global: &str, entry: &str| {
+        formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            {global}
+
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+
+            [[tool.bumpversion.files]]
+            filename = "OTHER"
+            search = 'version = "{{current_version}}"'
+            {entry}
+        "#}
+    };
+    let (ignore, require) = (
+        "ignore_missing_version = true",
+        "ignore_missing_version = false",
+    );
+    for (global, entry, args, is_ignored) in [
+        ("", "", vec![], false),
+        ("", "", vec!["--dry-run"], false),
+        (ignore, require, vec![], false),
+        ("", require, vec!["--ignore-missing-version"], false),
+        ("", ignore, vec![], true),
+        (ignore, "", vec![], true),
+        ("", "", vec!["--ignore-missing-version"], true),
+    ] {
+        let temp = repo_with(".bumpversion.toml", &config(global, entry))?;
+        let dir = temp.path();
+        fs::write(dir.join("VERSION"), "1.2.3\n")?;
+        fs::write(dir.join("OTHER"), "version = \"1.2.2\"\n")?;
+
+        let bump = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["patch", "--allow-dirty"])
+            .args(&args)
+            .assert();
+
+        let version = if is_ignored {
+            bump.success();
+            "1.2.4\n"
+        } else {
+            bump.failure().stderr(predicate::str::contains(
+                r#"OTHER does not contain "version = \"1.2.3\"""#,
+            ));
+            "1.2.3\n"
+        };
+        assert_eq!(fs::read_to_string(dir.join("VERSION"))?, version);
+        assert_eq!(
+            fs::read_to_string(dir.join("OTHER"))?,
+            "version = \"1.2.2\"\n"
+        );
+    }
+    Ok(())
+}
+
+/// A file can hold the version as its `serialize` writes it or as the config spells it.
+#[test]
+fn test_version_is_found_in_both_spellings() -> eyre::Result<()> {
+    for before in ["1.2.0", "1.2"] {
+        let temp = repo_with(
+            ".bumpversion.toml",
+            indoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2"
+                parse = '(?P<major>\d+)\.(?P<minor>\d+)(\.(?P<patch>\d+))?'
+                serialize = "{major}.{minor}.{patch}"
+
+                [[tool.bumpversion.files]]
+                filename = "VERSION"
+            "#},
+        )?;
+        let dir = temp.path();
+        fs::write(dir.join("VERSION"), before)?;
+
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["patch", "--allow-dirty"])
+            .assert()
+            .success();
+        assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.1");
+    }
+    Ok(())
+}
+
+/// A dollar sign in `replace` refers to a capture group only with `regex = true`.
+#[test]
+fn test_dollar_sign_in_replace() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+
+            [[tool.bumpversion.files]]
+            filename = "literal.php"
+            search = '$version = "{current_version}"'
+            replace = '$version = "{new_version}"'
+
+            [[tool.bumpversion.files]]
+            filename = "regex.php"
+            regex = true
+            search = '(\$\w+) = "{current_version}"'
+            replace = '$1 = "{new_version}"'
+        "#},
+    )?;
+    let dir = temp.path();
+    let files = ["literal.php", "regex.php"];
+    for file in files {
+        fs::write(dir.join(file), "$version = \"1.2.3\";\n")?;
+    }
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["patch", "--allow-dirty"])
+        .assert()
+        .success();
+    for file in files {
+        let after = fs::read_to_string(dir.join(file))?;
+        assert_eq!(after, "$version = \"1.2.4\";\n", "{file}");
+    }
+    Ok(())
+}
+
+/// A config that is one of its own version files is bumped once, also when the new version contains
+/// the old one, and without a warning.
+/// The formatting around the value stays.
+#[test]
+fn test_config_that_is_its_own_version_file_is_bumped_once() -> eyre::Result<()> {
+    let toml = |version: &str| {
+        formatdoc! {r#"
+            [project]
+            version = "{version}"
+
+            [tool.bumpversion]
+            current_version = "{version}"  # the released version
+            parse = '(?P<major>\d+)\.(?P<minor>\d+)(\.(?P<patch>\d+))?'
+            serialize = ["{{major}}.{{minor}}.{{patch}}", "{{major}}.{{minor}}"]
+
+            [[tool.bumpversion.files]]
+            filename = "pyproject.toml"
+        "#}
+    };
+    let ini = |version: &str| {
+        formatdoc! {r"
+            [metadata]
+            version = {version}
+
+            [bumpversion]
+            current_version = {version}
+            parse = (?P<major>\d+)\.(?P<minor>\d+)(\.(?P<patch>\d+))?
+            serialize =
+                {{major}}.{{minor}}.{{patch}}
+                {{major}}.{{minor}}
+
+            [bumpversion:file:setup.cfg]
+        "}
+    };
+    for (name, before, after) in [
+        ("pyproject.toml", toml("1.2"), toml("1.2.1")),
+        ("setup.cfg", ini("1.2"), ini("1.2.1")),
+    ] {
+        let temp = repo_with(name, &before)?;
+        let dir = temp.path();
+        let bump = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["patch", "--allow-dirty"])
+            .assert()
+            .success();
+        let stderr = String::from_utf8_lossy(&bump.get_output().stderr);
+        assert!(!stderr.contains("WARN"), "{stderr}");
+        assert_eq!(fs::read_to_string(dir.join(name))?, after);
+    }
     Ok(())
 }
 

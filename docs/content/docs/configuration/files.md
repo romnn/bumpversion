@@ -31,9 +31,8 @@ replace = "{new_version}"
 So every occurrence of the current version string in the file becomes the new one. `search` matches
 the text literally, so a version such as `1.4.2` cannot have its dots act as regex wildcards.
 
-> [!WARNING]
-> `replace` is a regex replacement, where `$1` refers to a capture group. Write `$$` for a literal
-> dollar sign.
+With `regex = true`, `search` is a regex and `$1` in `replace` refers to its first capture group.
+Write `$$` there for a literal dollar sign.
 
 ## Narrowing the match
 
@@ -106,11 +105,23 @@ A configured file that does not exist fails the run:
 
 {{< terminal "missing-file" >}}
 
-A configured file that no longer contains the current version is left as it is. Its block in the
-[verbose report]({{< ref "/docs/commands/bump.md" >}}) says `no changes`, and the run goes on. The commit then holds the files that changed and anything else already staged, so check the report when a release touches fewer files than you expected.
+So does a configured file that does not contain what its entry searches for, such as a file that was
+left at an older version:
 
-The `ignore_missing_files` and `ignore_missing_version` keys, and their command-line flags, do not
-change either result yet.
+{{< terminal "missing-version" >}}
+
+Neither failure changes a file, and a dry run fails in the same way.
+
+A file that may lack the version can say so. The bump then goes on without it:
+
+```toml {title=".bumpversion.toml"}
+[[tool.bumpversion.files]]
+filename = "docs/install.md"
+ignore_missing_version = true
+```
+
+The global `ignore_missing_version` and the `--ignore-missing-version` flag apply to every entry that
+does not set the key itself. `ignore_missing_files` has no effect on relative paths yet.
 
 ## Extra files in the commit
 

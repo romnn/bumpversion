@@ -2,32 +2,13 @@
 //!
 //! Handles reading, modifying, and writing files based on configuration.
 use crate::{
-    config::{self, FileChange, InputFile, VersionComponentConfigs},
+    config::{self, FileChange, InputFile, RegexTemplate, VersionComponentConfigs},
     f_string::{self, PythonFormatString},
     version::{self, Version},
 };
 use indexmap::{IndexMap, map::Entry};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-
-// /// Does the search pattern match any part of the contents?
-// fn contains_pattern(contents: &str, search_pattern: &regex::Regex) -> bool {
-//     let matches = search_pattern.captures_iter(contents);
-//     let Some(m) = matches.into_iter().next() else {
-//         return false;
-//     };
-//     let Some(m) = m.iter().next().flatten() else {
-//         return false;
-//     };
-//     let line_num = contents[..m.start()].chars().filter(|c| *c == '\n').count() + 1;
-//     tracing::info!(
-//         "found {:?} at line {}: {:?}",
-//         search_pattern.as_str(),
-//         line_num,
-//         m.as_str(),
-//     );
-//     true
-// }
 
 /// Errors that can occur when replacing version strings in files.
 #[derive(thiserror::Error, Debug)]
@@ -60,6 +41,14 @@ pub enum ReplaceVersionError {
         /// The byte range that the parser reported for the value.
         span: std::ops::Range<usize>,
     },
+    /// A file does not contain what a change to it searches for, and the change does not allow that.
+    #[error("{} does not contain {search:?}", path.display())]
+    VersionNotFound {
+        /// The path as its entry produces it.
+        path: PathBuf,
+        /// The text or the regular expression that was searched for.
+        search: String,
+    },
     /// A path leads to no file, and a change to it does not allow that.
     #[error("{} does not exist", path.display())]
     Missing {
@@ -76,11 +65,15 @@ pub enum ReplaceVersionError {
 
 /// Apply `changes` to the pending content of a file, on top of the changes already made to it.
 ///
+/// `ctx` holds the current version as the config spells it.
+/// A file can hold that spelling or the one that the change serializes, which is searched first.
+///
 /// # Errors
 ///
-/// Returns [`ReplaceVersionError`] if a version cannot be serialized or a template cannot be
-/// rendered.
+/// Returns [`ReplaceVersionError`] if a version cannot be serialized, a template cannot be
+/// rendered, or the content does not match the search of a change that does not ignore that.
 pub fn replace_version<K, V, S>(
+    path: &Path,
     modification: &mut Modification,
     changes: &[FileChange],
     current_version: &Version,
@@ -99,86 +92,119 @@ where
             "update",
         );
 
-        // we need to update the version because each file may serialize versions differently
+        // Every change may serialize versions differently.
         let current_version_serialized =
             current_version.serialize(&change.serialize_version_patterns, ctx)?;
         let new_version_serialized =
             new_version.serialize(&change.serialize_version_patterns, ctx)?;
 
-        let ctx: HashMap<&str, &str> = ctx
-            .iter()
-            .map(|(k, v)| (k.borrow(), v.as_ref()))
-            .chain([
-                ("current_version", current_version_serialized.as_str()),
-                ("new_version", new_version_serialized.as_str()),
-            ])
-            .collect();
+        let mut ctx: HashMap<&str, &str> =
+            ctx.iter().map(|(k, v)| (k.borrow(), v.as_ref())).collect();
+        ctx.insert("new_version", &new_version_serialized);
+        let as_configured = ctx.insert("current_version", &current_version_serialized);
 
-        let search_pattern = &change.search;
-        let search_regex = search_pattern.format(&ctx, true)?;
+        let mut replacement = Replacement::render(&change.search, &change.replace, &ctx)?;
+        let mut after = replacement.apply(&modification.after);
+        if after.is_none()
+            && let Some(as_configured) = as_configured
+        {
+            // With `current_version = "1.2"`, a file can hold `1.2` although it serializes `1.2.0`.
+            ctx.insert("current_version", as_configured);
+            replacement = Replacement::render(&change.search, &change.replace, &ctx)?;
+            after = replacement.apply(&modification.after);
+        }
 
-        let replace_pattern = &change.replace;
-        let replacement = PythonFormatString::parse(replace_pattern)?;
-        let replacement = replacement.format(&ctx, true)?;
-
-        // TODO(roman): i don't think we need to check if the change pattern is present?
-        // // does the file contain the change pattern?
-        // let contains_change_pattern: bool = {
-        //     if contains_pattern(&before, &search_regex) {
-        //         return Ok(true);
-        //     }
-        //
-        //     // The `search` pattern did not match, but the original supplied
-        //     // version number (representing the same version component values) might
-        //     // match instead. This is probably the case if environment variables are used.
-        //     let file_uses_global_search_pattern = file_change.search == version_config.search;
-        //
-        //     let pattern = regex::RegexBuilder::new(regex::escape(version.original)).build()?;
-        //
-        //     if file_uses_global_search_pattern && contains_pattern(&before, &pattern) {
-        //         // The original version is present, and we're not looking for something
-        //         // more specific -> this is accepted as a match
-        //         return Ok(true);
-        //     }
-        //
-        //     Ok(false)
-        // }?;
-        //
-        // if !contains_change_pattern {
-        //     if file_change.ignore_missing_version {
-        //         tracing::warn!("did not find {:?} in file {path:?}", search_regex.as_str());
-        //     } else {
-        //         eyre::bail!("did not find {:?} in file {path:?}", search_regex.as_str());
-        //     }
-        //     return Ok(());
-        // }
-
-        modification.after = search_regex
-            .replace_all(&modification.after, &replacement)
-            .into_owned();
-
-        modification.replacements.push(Replacement {
-            search_pattern: search_pattern.to_string(),
-            search: search_regex.as_str().to_string(),
-            replace_pattern: replace_pattern.clone(),
-            replace: replacement,
-        });
+        match after {
+            Some(after) => modification.after = after,
+            None if change.ignore_missing_version => {
+                tracing::info!(?path, search = replacement.searched(), "version not found");
+            }
+            None => {
+                return Err(ReplaceVersionError::VersionNotFound {
+                    path: path.to_path_buf(),
+                    search: replacement.searched(),
+                });
+            }
+        }
+        modification.replacements.push(replacement);
     }
 
     Ok(())
 }
 
-/// A single substitution made during version replacement.
+/// A search and the text that replaces each of its matches.
 #[derive(Debug)]
 pub struct Replacement {
-    /// The regex string used to search for the existing version.
-    pub search: String,
-    /// Original search template from configuration before formatting.
-    pub search_pattern: String,
-    /// Replacement string generated with the new version.
+    /// The search with the versions filled in.
+    search: regex::Regex,
+    /// The template that the search was rendered from.
+    pub search_pattern: RegexTemplate,
+    /// The text or the regex replacement with the versions filled in.
     pub replace: String,
-    /// Template used for replacement before formatting.
+    /// The template that the replacement was rendered from.
     pub replace_pattern: String,
+}
+
+impl Replacement {
+    /// Fill the values of `ctx` into the templates.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplaceVersionError`] if a template cannot be rendered or the search is no valid
+    /// regular expression.
+    pub(crate) fn render<K, V>(
+        search_pattern: &RegexTemplate,
+        replace_pattern: &str,
+        ctx: &HashMap<K, V>,
+    ) -> Result<Self, ReplaceVersionError>
+    where
+        K: std::borrow::Borrow<str> + std::hash::Hash + Eq,
+        V: AsRef<str>,
+    {
+        Ok(Self {
+            search: search_pattern.format(ctx, true)?,
+            search_pattern: search_pattern.clone(),
+            replace: PythonFormatString::parse(replace_pattern)?.format(ctx, true)?,
+            replace_pattern: replace_pattern.to_string(),
+        })
+    }
+
+    /// Returns `text` with every match replaced, or `None` if nothing matches.
+    ///
+    /// A `$1` in the replacement refers to a capture group only if the search is a regular
+    /// expression.
+    pub(crate) fn apply(&self, text: &str) -> Option<String> {
+        if !self.search.is_match(text) {
+            return None;
+        }
+        let replaced = match self.search_pattern {
+            RegexTemplate::Regex(_) => self.search.replace_all(text, &self.replace),
+            RegexTemplate::Escaped(_) => {
+                let literal = regex::NoExpand(&self.replace);
+                self.search.replace_all(text, literal)
+            }
+        };
+        Some(replaced.into_owned())
+    }
+
+    /// The text or the regular expression that is searched for.
+    #[must_use]
+    pub fn searched(&self) -> String {
+        match self.search_pattern {
+            RegexTemplate::Regex(_) => self.search.to_string(),
+            RegexTemplate::Escaped(_) => unescape(self.search.as_str()),
+        }
+    }
+}
+
+/// Undo [`regex::escape`].
+fn unescape(pattern: &str) -> String {
+    let mut text = String::new();
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        text.extend(if c == '\\' { chars.next() } else { Some(c) });
+    }
+    text
 }
 
 /// Represents the overall result of modifying a file.

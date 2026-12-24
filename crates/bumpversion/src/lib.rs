@@ -771,6 +771,7 @@ where
             match modifications.open(path).await? {
                 Some(modification) => {
                     files::replace_version(
+                        path,
                         modification,
                         changes,
                         current_version,

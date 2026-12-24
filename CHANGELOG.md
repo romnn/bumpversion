@@ -29,3 +29,8 @@
 - **Breaking: `regex = True` in `[bumpversion]` of an INI config applies to the file sections before it as well.** Their `search` used to be taken literally. Set `regex = False` in a file section whose `search` is literal text.
 - **Breaking: When an INI section sets an option under both of its names, the one that bump-my-version knows wins.** These are `message` before `commit_message` and `sign_tags` before `sign_tag`.
 - **`parse = None` and `values = None` in an INI config mean unset**, as for every other option.
+- **Breaking: A bump stops before it rewrites anything when a configured file does not contain the searched text**, as in bump-my-version. The release used to go ahead without that file. Set `ignore_missing_version = true` or pass `--ignore-missing-version` to allow it.
+- **A file that holds the version as the config spells it is bumped.** With `current_version = "1.2"` and a `serialize` that writes `1.2.0`, a file with `1.2` used to stay as it was.
+- **Breaking: A `$` in `replace` is a literal dollar sign unless `regex = true` is set.** `$version = "{new_version}"` used to lose `$version`. Write `$` instead of `$$`.
+- **A config file that is one of its own version files is updated once.** A bump from `1.2` to `1.2.1` used to leave `current_version = 1.2.1.1` in it.
+- **A comment behind `current_version` in a TOML config survives a bump.**

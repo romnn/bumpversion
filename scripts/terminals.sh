@@ -155,6 +155,11 @@ rm "$work/Cargo.toml"
 git -C "$work" commit -qam "Remove the manifest"
 capture missing-file "bumpversion patch"
 
+setup simple
+sed -i.bak 's/^version = .*/version = "0.9.0"/' "$work/Cargo.toml" && rm "$work/Cargo.toml.bak"
+git -C "$work" commit -qam "Change the manifest"
+capture missing-version "bumpversion patch"
+
 # Recovering from a failed bump: a failure at each stage.
 setup simple 'setup_hooks = ["echo boom >&2; false"]'
 capture setup-hook-failed "bumpversion patch"

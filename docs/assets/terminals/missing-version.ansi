@@ -1,0 +1,7 @@
+$ bumpversion patch
+[1;31merror:[0m failed to replace version
+
+[2mCaused by:[0m
+  /tmp/widget/Cargo.toml does not contain "1.4.2"
+
+No version was written yet. Correct the file or its `search`, or set `ignore_missing_version` if the file may lack the version.
