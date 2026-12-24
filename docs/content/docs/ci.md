@@ -111,9 +111,8 @@ way. What the job reports depends on what has drifted:
 
 - **A configured `filename` that is missing** fails the job.
 - **A `glob` that matches nothing** passes with a warning.
-- **A file that no longer contains the version** does not fail the job, because `bumpversion` leaves
-  it unchanged. Its block in the log says `no changes`, so compare the log with the files you expect
-  to change.
+- **A file that no longer contains the version** fails the job, unless `ignore_missing_version` is
+  set.
 
 ## Version from the release commit
 

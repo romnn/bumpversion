@@ -106,16 +106,14 @@ where
 
         let diff = modification.diff(None);
         for replacement in modification.replacements {
-            let search = unescape(&replacement.search);
-            let replace = unescape(&replacement.replace);
             self.log(
                 Verbosity::Low,
                 &format!(
                     "\treplacing `{}` ({}) with `{}` ({})",
                     replacement.search_pattern.color(search_color),
-                    search.color(search_color).dimmed(),
+                    replacement.search.color(search_color).dimmed(),
                     replacement.replace_pattern.color(replace_color),
-                    replace.color(replace_color).dimmed(),
+                    replacement.replace.color(replace_color).dimmed(),
                 ),
             );
         }
@@ -150,22 +148,6 @@ where
             );
         }
     }
-}
-
-pub(crate) fn unescape(value: &str) -> String {
-    let mut n = String::new();
-    let mut chars = value.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                if let Some(c) = chars.next() {
-                    n.push(c);
-                }
-            }
-            c => n.push(c),
-        }
-    }
-    n
 }
 
 pub(crate) fn format_version(version: &Version, color: Color) -> String {

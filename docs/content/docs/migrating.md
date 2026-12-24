@@ -39,7 +39,7 @@ The bump-my-version commands carry over like this:
 | Setting | What happens |
 | --- | --- |
 | `calver_format` and CalVer versions | Accepted, but not formatted. See [Dates in a version]({{< ref "/docs/configuration/versioning.md#dates-in-a-version" >}}). |
-| `ignore_missing_files`, `ignore_missing_version` | No effect: a missing file fails the run, and a file without the version is left as it is. See [Files to rewrite]({{< ref "/docs/configuration/files.md#missing-files-and-missing-versions" >}}). |
+| `ignore_missing_files` | No effect on relative paths: a missing file fails the run. See [Files to rewrite]({{< ref "/docs/configuration/files.md#missing-files-and-missing-versions" >}}). |
 | `no_configured_files` in the config | No effect. The `--no-configured-files` flag works. |
 | `glob_exclude` in an INI file | Not read. Move the config to TOML to use it. |
 | `tag_name` with placeholders other than `{new_version}` | Every command fails, `show` included. See [Messages and tag names]({{< ref "/docs/configuration/vcs.md#messages-and-tag-names" >}}). |

@@ -8,6 +8,7 @@ use bumpversion::{
     BumpError,
     command::Error as CommandError,
     config,
+    files::ReplaceVersionError,
     vcs::git::{self, GitRepository},
 };
 use colored::Colorize;
@@ -154,6 +155,13 @@ impl Error {
             }
             Self::Bump(BumpError::CheckTracked(_)) => Some(
                 "No version was written yet. Commit the files git does not know, then bump again."
+                    .to_string(),
+            ),
+            Self::Bump(BumpError::ReplaceVersion(ReplaceVersionError::VersionNotFound {
+                ..
+            })) => Some(
+                "No version was written yet. Correct the file or its `search`, or set \
+                 `ignore_missing_version` if the file may lack the version."
                     .to_string(),
             ),
             Self::Bump(BumpError::PreCommitHook(_) | BumpError::Add(_) | BumpError::Commit(_)) => {
