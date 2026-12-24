@@ -539,20 +539,10 @@ pub fn global_cli_config(options: &Options) -> Result<bumpversion::config::Globa
             .map_err(|source| Error::FormatString { option, source })
     };
 
-    let search_as_regex = options.regex.unwrap_or(false);
-
     let search = options
         .search
         .as_deref()
-        .map(|search| {
-            let format_string = format_string("search", search)?;
-            let search = if search_as_regex {
-                bumpversion::config::RegexTemplate::Regex(format_string)
-            } else {
-                bumpversion::config::RegexTemplate::Escaped(format_string)
-            };
-            Ok::<_, Error>(search)
-        })
+        .map(|value| format_string("search", value))
         .transpose()?;
 
     let parse_version_pattern = options
@@ -597,6 +587,7 @@ pub fn global_cli_config(options: &Options) -> Result<bumpversion::config::Globa
         parse_version_pattern,
         serialize_version_patterns,
         search,
+        regex: options.regex,
         replace: options.replace.clone(),
         no_configured_files: options.no_configured_files,
         ignore_missing_files: options.ignore_missing_files,

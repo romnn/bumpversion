@@ -2,7 +2,7 @@
 //!
 //! Handles reading, modifying, and writing files based on configuration.
 use crate::{
-    config::{self, FinalizedFileConfig, InputFile, RegexTemplate},
+    config::{self, FinalizedFileConfig, InputFile},
     f_string::{self, PythonFormatString},
     version::{self, Version},
 };
@@ -29,6 +29,15 @@ pub enum ReplaceVersionError {
     /// Failed to format a regex template.
     #[error(transparent)]
     RegexTemplate(#[from] config::regex::RegexTemplateError),
+    /// The replacement for a regular expression is invalid.
+    #[error("invalid replacement {replace:?}")]
+    Replacement {
+        /// The replacement with the versions filled in.
+        replace: String,
+        /// What is wrong with it.
+        #[source]
+        source: config::regex::ReplacementError,
+    },
     /// TOML editing error.
     #[error(transparent)]
     Toml(#[from] toml_edit::TomlError),
@@ -108,14 +117,15 @@ where
             ctx.insert("current_version", spelling);
             let search = change.search.format(&ctx, true)?;
             is_found |= search.is_match(&modification.after);
-            let after = match change.search {
-                RegexTemplate::Regex(_) => search.replace_all(&modification.after, &replace),
-                RegexTemplate::Escaped(_) => {
-                    search.replace_all(&modification.after, regex::NoExpand(&replace))
-                }
-            };
+            let after = change
+                .search
+                .replace_all(&search, &modification.after, &replace)
+                .map_err(|source| ReplaceVersionError::Replacement {
+                    replace: replace.clone(),
+                    source,
+                })?;
             if after != modification.after {
-                modification.after = after.into_owned();
+                modification.after = after;
                 modification.replacements.push(Replacement {
                     search: change.search.as_ref().format(&ctx, true)?,
                     search_pattern: change.search.to_string(),
@@ -154,6 +164,10 @@ pub struct Replacement {
 /// Represents the overall result of modifying a file.
 #[derive(Debug)]
 pub struct Modification {
+    /// Whether every line of the file ends as on Windows.
+    ///
+    /// `before` and `after` have Unix line endings then, so a search with several lines matches.
+    pub(crate) has_windows_line_endings: bool,
     /// Original file content before any replacements.
     pub before: String,
     /// File content after applying all replacements.
@@ -163,6 +177,33 @@ pub struct Modification {
 }
 
 impl Modification {
+    /// Start without a change to `content`.
+    pub(crate) fn new(content: String) -> Self {
+        let windows_lines = content.matches("\r\n").count();
+        let has_windows_line_endings =
+            windows_lines > 0 && windows_lines == content.matches('\n').count();
+        let before = if has_windows_line_endings {
+            content.replace("\r\n", "\n")
+        } else {
+            content
+        };
+        Self {
+            has_windows_line_endings,
+            after: before.clone(),
+            before,
+            replacements: vec![],
+        }
+    }
+
+    /// The changed content with the line endings of the file.
+    pub(crate) fn content_to_write(&self) -> std::borrow::Cow<'_, str> {
+        if self.has_windows_line_endings {
+            self.after.replace('\n', "\r\n").into()
+        } else {
+            self.after.as_str().into()
+        }
+    }
+
     /// Report that the `current_version` of the config file changed from `before` to `after`.
     pub(crate) fn report_current_version(&mut self, before: String, after: &str) {
         self.replacements.push(Replacement {
@@ -275,12 +316,8 @@ impl Modifications {
                 if !metadata.is_file() {
                     return Err(ReplaceVersionError::NotAFile { path: file.clone() });
                 }
-                let before = read(file).await?;
-                entry.insert(Some(Modification {
-                    after: before.clone(),
-                    before,
-                    replacements: vec![],
-                }))
+                let content = read(file).await?;
+                entry.insert(Some(Modification::new(content)))
             }
         };
         Ok(modification.as_mut())
@@ -301,14 +338,14 @@ impl Modifications {
         let changed = || {
             self.files.iter().filter_map(|(path, modification)| {
                 let modification = modification.as_ref()?;
-                (modification.before != modification.after).then_some((path, &modification.after))
+                (modification.before != modification.after).then_some((path, modification))
             })
         };
         for (path, _) in changed() {
             open_for_writing(path).await?;
         }
-        for (path, content) in changed() {
-            write(path, content).await?;
+        for (path, modification) in changed() {
+            write(path, &modification.content_to_write()).await?;
         }
         Ok(())
     }

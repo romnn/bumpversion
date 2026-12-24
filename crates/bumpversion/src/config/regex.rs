@@ -68,6 +68,80 @@ pub enum RegexTemplateError {
     Regex(#[from] regex::Error),
 }
 
+/// Errors in the replacement for the matches of a regular expression.
+#[derive(thiserror::Error, Debug, PartialEq, Eq)]
+pub enum ReplacementError {
+    /// The replacement refers to a capture group that the search does not have.
+    #[error("the search has no capture group {0:?}")]
+    UnknownGroup(String),
+    /// A backslash starts none of the known escapes.
+    #[error(r"invalid escape `{0}`, write `\\` for a backslash")]
+    InvalidEscape(String),
+}
+
+/// Translate a replacement in the syntax of Python's `re.sub` to the one of [`regex::Regex`].
+///
+/// A capture group of `search` is `\1`, `\g<1>` or `\g<name>`, and a `$` is a dollar sign.
+fn translate_replacement(
+    replacement: &str,
+    search: &regex::Regex,
+) -> Result<String, ReplacementError> {
+    let reference = |group: &str| {
+        let exists = match group.parse::<usize>() {
+            Ok(index) => index < search.captures_len(),
+            Err(_) => search.capture_names().flatten().any(|name| name == group),
+        };
+        if exists {
+            Ok(format!("${{{group}}}"))
+        } else {
+            Err(ReplacementError::UnknownGroup(group.to_string()))
+        }
+    };
+
+    let mut translated = String::new();
+    let mut rest = replacement;
+    while let Some((text, escape)) = rest.split_once('\\') {
+        translated.push_str(&text.replace('$', "$$"));
+
+        let named = escape.strip_prefix("g<");
+        if let Some((group, after)) = named.and_then(|named| named.split_once('>')) {
+            translated.push_str(&reference(group)?);
+            rest = after;
+            continue;
+        }
+
+        // A number has up to two digits.
+        let digits = escape.chars().take(2).take_while(char::is_ascii_digit);
+        let (number, after) = escape.split_at(digits.count());
+        if !number.is_empty() {
+            translated.push_str(&reference(number)?);
+            rest = after;
+            continue;
+        }
+
+        let mut after = escape.chars();
+        match after.next() {
+            Some('n') => translated.push('\n'),
+            Some('r') => translated.push('\r'),
+            Some('t') => translated.push('\t'),
+            Some('\\') => translated.push('\\'),
+            Some(letter) if letter.is_ascii_alphabetic() => {
+                return Err(ReplacementError::InvalidEscape(format!(r"\{letter}")));
+            }
+            None => return Err(ReplacementError::InvalidEscape(r"\".to_string())),
+            // Before anything else, the backslash stands for itself.
+            Some(_) => {
+                translated.push('\\');
+                rest = escape;
+                continue;
+            }
+        }
+        rest = after.as_str();
+    }
+    translated.push_str(&rest.replace('$', "$$"));
+    Ok(translated)
+}
+
 /// Template for producing regex patterns from format strings.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RegexTemplate {
@@ -92,6 +166,16 @@ impl AsRef<PythonFormatString> for RegexTemplate {
 }
 
 impl RegexTemplate {
+    /// Create the template for a search that is a regular expression or literal text.
+    #[must_use]
+    pub fn new(search: PythonFormatString, is_regex: bool) -> Self {
+        if is_regex {
+            Self::Regex(search)
+        } else {
+            Self::Escaped(search)
+        }
+    }
+
     /// Returns `true` if this template produces a regex pattern.
     #[must_use]
     pub fn is_regex(&self) -> bool {
@@ -102,6 +186,27 @@ impl RegexTemplate {
     #[must_use]
     pub fn is_escaped(&self) -> bool {
         matches!(self, Self::Escaped(_))
+    }
+
+    /// Returns `text` with every match of `search`, which was made from this template, replaced.
+    ///
+    /// The replacement for a literal search is written as it is.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplacementError`] if this template is a regular expression and the replacement
+    /// has an unknown capture group or escape.
+    pub(crate) fn replace_all(
+        &self,
+        search: &regex::Regex,
+        text: &str,
+        replacement: &str,
+    ) -> Result<String, ReplacementError> {
+        let replaced = match self {
+            Self::Regex(_) => search.replace_all(text, translate_replacement(replacement, search)?),
+            Self::Escaped(_) => search.replace_all(text, regex::NoExpand(replacement)),
+        };
+        Ok(replaced.into_owned())
     }
 
     /// Format this template using `values` and compile it into a [`regex::Regex`].
@@ -136,6 +241,7 @@ impl RegexTemplate {
         };
         let pattern = regex::RegexBuilder::new(&raw_pattern)
             .multi_line(true)
+            .dot_matches_new_line(true)
             .build()?;
         Ok(pattern)
     }

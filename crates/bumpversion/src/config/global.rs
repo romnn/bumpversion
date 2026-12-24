@@ -1,4 +1,4 @@
-use super::regex::{Regex, RegexTemplate};
+use super::regex::Regex;
 use crate::f_string::PythonFormatString;
 use std::path::PathBuf;
 
@@ -14,7 +14,9 @@ pub struct GlobalConfig {
     /// How to serialize back to a version
     pub serialize_version_patterns: Option<Vec<PythonFormatString>>,
     /// Template for complete string to search
-    pub search: Option<RegexTemplate>,
+    pub search: Option<PythonFormatString>,
+    /// Treat the search as a regular expression
+    pub regex: Option<bool>,
     /// Template for complete string to replace
     pub replace: Option<String>,
     /// Only replace the version in files specified on the command line.
@@ -75,10 +77,6 @@ pub struct GlobalConfigFinalized {
     pub parse_version_pattern: Regex,
     /// How to serialize back to a version
     pub serialize_version_patterns: Vec<PythonFormatString>,
-    /// Template for complete string to search
-    pub search: RegexTemplate,
-    /// Template for complete string to replace
-    pub replace: String,
     /// Only replace the version in files specified on the command line.
     ///
     /// When enabled, the files from the configuration file are ignored
@@ -135,6 +133,7 @@ impl GlobalConfig {
             parse_version_pattern: None,
             serialize_version_patterns: None,
             search: None,
+            regex: None,
             replace: None,
             no_configured_files: None,
             ignore_missing_files: None,
@@ -186,8 +185,6 @@ impl Default for GlobalConfigFinalized {
             current_version: None,
             parse_version_pattern: file_config.parse_version_pattern,
             serialize_version_patterns: file_config.serialize_version_patterns,
-            search: file_config.search,
-            replace: file_config.replace,
             no_configured_files: false,
             ignore_missing_version: file_config.ignore_missing_version,
             ignore_missing_files: file_config.ignore_missing_file,
@@ -213,13 +210,15 @@ impl Default for GlobalConfigFinalized {
 impl Default for GlobalConfig {
     fn default() -> Self {
         let default = GlobalConfigFinalized::default();
+        let file_config = super::file::FileConfig::default();
         Self {
             allow_dirty: Some(default.allow_dirty),
             current_version: default.current_version,
             parse_version_pattern: Some(default.parse_version_pattern),
             serialize_version_patterns: Some(default.serialize_version_patterns),
-            search: Some(default.search),
-            replace: Some(default.replace),
+            search: file_config.search,
+            regex: file_config.regex,
+            replace: file_config.replace,
             no_configured_files: Some(default.no_configured_files),
             ignore_missing_files: Some(default.ignore_missing_files),
             ignore_missing_version: Some(default.ignore_missing_version),
@@ -260,8 +259,6 @@ impl GlobalConfig {
             serialize_version_patterns: self
                 .serialize_version_patterns
                 .unwrap_or(default.serialize_version_patterns),
-            search: self.search.unwrap_or(default.search),
-            replace: self.replace.unwrap_or(default.replace),
             no_configured_files: self
                 .no_configured_files
                 .unwrap_or(default.no_configured_files),
@@ -300,6 +297,7 @@ impl<'a> super::MergeWith<&'a GlobalConfig> for GlobalConfig {
         self.serialize_version_patterns
             .merge_with(other.serialize_version_patterns.as_ref());
         self.search.merge_with(other.search.as_ref());
+        self.regex.merge_with(other.regex.as_ref());
         self.replace.merge_with(other.replace.as_ref());
         self.no_configured_files
             .merge_with(other.no_configured_files.as_ref());

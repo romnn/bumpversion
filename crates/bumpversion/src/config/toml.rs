@@ -34,7 +34,7 @@ mod tests {
     use crate::{
         config::{
             Config, InputFile, file::FileConfig, global::GlobalConfig,
-            pyproject_toml::tests::parse_toml, regex::RegexTemplate, version::VersionComponentSpec,
+            pyproject_toml::tests::parse_toml, version::VersionComponentSpec,
         },
         diagnostics::Printer,
         f_string::{PythonFormatString, Value},
@@ -219,11 +219,11 @@ mod tests {
                 (
                     InputFile::Path("CHANGELOG.md".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [Value::String("**unreleased**".to_string())]
                                 .into_iter()
                                 .collect(),
-                        )),
+                        ),
                         replace: Some(
                             indoc::indoc! {
                                 r"
@@ -254,6 +254,10 @@ mod tests {
 
     /// Taken from <https://github.com/callowayproject/bump-my-version/blob/master/tests/fixtures/file_config_overrides.toml>
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the compatibility fixture and its complete expected configuration form one test case"
+    )]
     fn parse_compat_file_config_overrides() -> eyre::Result<()> {
         crate::tests::init();
 
@@ -297,7 +301,7 @@ mod tests {
         let expected = Config {
             global: GlobalConfig {
                 ignore_missing_version: Some(true),
-                // regex: Some(true),
+                regex: Some(true),
                 current_version: Some("0.0.1".to_string()),
                 ..GlobalConfig::empty()
             },
@@ -309,11 +313,11 @@ mod tests {
                 (
                     InputFile::Path("should_override_search.txt".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Regex(
+                        search: Some(
                             [Value::String("**unreleased**".to_string())]
                                 .into_iter()
                                 .collect(),
-                        )),
+                        ),
                         ..FileConfig::empty()
                     },
                 ),
@@ -352,12 +356,12 @@ mod tests {
                 (
                     InputFile::Path("should_override_regex.txt".into()),
                     FileConfig {
-                        // regex: Some(false),
-                        search: Some(RegexTemplate::Escaped(
+                        regex: Some(false),
+                        search: Some(
                             vec![Value::String("not a regex".to_string())]
                                 .into_iter()
                                 .collect(),
-                        )),
+                        ),
                         ..FileConfig::empty()
                     },
                 ),
@@ -597,11 +601,11 @@ mod tests {
                     .into_iter()
                     .collect(),
                 ]),
-                search: Some(RegexTemplate::Escaped(
+                search: Some(
                     [Value::Argument("current_version".to_string())]
                         .into_iter()
                         .collect(),
-                )),
+                ),
                 replace: Some("{new_version}".to_string()),
                 ..GlobalConfig::empty()
             },
@@ -711,22 +715,21 @@ mod tests {
 
         let expected = Config {
             global: GlobalConfig {
-                // regex: Some(true),
+                regex: Some(true),
                 current_version: Some("4.7.1".to_string()),
                 ..GlobalConfig::empty()
             },
             files: vec![(
                 InputFile::Path("./citation.cff".into()),
                 FileConfig {
-                    search: Some(RegexTemplate::Regex(
+                    search: Some(
                         [Value::String(
                             r"date-released: \d{4}-\d{2}-\d{2}".to_string(),
                         )]
                         .into_iter()
                         .collect(),
-                    )),
+                    ),
                     replace: Some("date-released: {utcnow:%Y-%m-%d}".to_string()),
-                    // regex: Some(true),
                     ..FileConfig::empty()
                 },
             )],
@@ -755,21 +758,21 @@ mod tests {
 
         let expected = Config {
             global: GlobalConfig {
-                // regex: Some(true),
+                regex: Some(true),
                 current_version: Some("1.0.0".to_string()),
                 ..GlobalConfig::empty()
             },
             files: vec![(
                 InputFile::Path("thingy.yaml".into()),
                 FileConfig {
-                    search: Some(RegexTemplate::Regex(
+                    search: Some(
                         [
                             Value::String("^version: ".to_string()),
                             Value::Argument("current_version".to_string()),
                         ]
                         .into_iter()
                         .collect(),
-                    )),
+                    ),
                     replace: Some("version: {new_version}".to_string()),
                     ..FileConfig::empty()
                 },
@@ -809,13 +812,13 @@ mod tests {
                 (
                     InputFile::Path("VERSION".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Regex(
+                        search: Some(
                             [Value::String(r"__date__ = '\d{4}-\d{2}-\d{2}'".to_string())]
                                 .into_iter()
                                 .collect(),
-                        )),
+                        ),
+                        regex: Some(true),
                         replace: Some("__date__ = '{now:%Y-%m-%d}'".to_string()),
-                        // regex: Some(true),
                         ..FileConfig::empty()
                     },
                 ),

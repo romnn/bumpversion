@@ -12,7 +12,9 @@ pub struct FileConfig {
     /// How to serialize back to a version
     pub serialize_version_patterns: Option<Vec<PythonFormatString>>,
     /// Template for complete string to search
-    pub search: Option<RegexTemplate>,
+    pub search: Option<PythonFormatString>,
+    /// Treat the search as a regular expression
+    pub regex: Option<bool>,
     /// Template for complete string to replace
     pub replace: Option<String>,
     /// Ignore missing file when searching and replacing version
@@ -64,6 +66,7 @@ impl FileConfig {
             parse_version_pattern: None,
             serialize_version_patterns: None,
             search: None,
+            regex: None,
             replace: None,
             ignore_missing_file: None,
             ignore_missing_version: None,
@@ -120,7 +123,8 @@ impl Default for FileConfig {
         Self {
             parse_version_pattern: Some(default.parse_version_pattern),
             serialize_version_patterns: Some(default.serialize_version_patterns),
-            search: Some(default.search),
+            search: Some(default.search.as_ref().clone()),
+            regex: Some(default.search.is_regex()),
             replace: Some(default.replace),
             ignore_missing_version: Some(default.ignore_missing_version),
             ignore_missing_file: Some(default.ignore_missing_file),
@@ -144,7 +148,11 @@ impl FileConfig {
             serialize_version_patterns: self
                 .serialize_version_patterns
                 .unwrap_or(default.serialize_version_patterns),
-            search: self.search.unwrap_or(default.search),
+            search: RegexTemplate::new(
+                self.search
+                    .unwrap_or_else(|| default.search.as_ref().clone()),
+                self.regex.unwrap_or(default.search.is_regex()),
+            ),
             replace: self.replace.unwrap_or(default.replace),
             ignore_missing_version: self
                 .ignore_missing_version
@@ -165,6 +173,7 @@ impl<'a> super::MergeWith<&'a global::GlobalConfig> for FileConfig {
         self.serialize_version_patterns
             .merge_with(other.serialize_version_patterns.as_ref());
         self.search.merge_with(other.search.as_ref());
+        self.regex.merge_with(other.regex.as_ref());
         self.replace.merge_with(other.replace.as_ref());
         self.ignore_missing_file
             .merge_with(other.ignore_missing_files.as_ref());

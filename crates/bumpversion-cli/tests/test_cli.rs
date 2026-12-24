@@ -2406,41 +2406,165 @@ fn test_version_is_found_in_both_spellings() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A dollar sign in `replace` refers to a capture group only with `regex = true`.
+/// Bump `before` from 1.2.3 to 1.2.4 as the content of a file with the given `[[files]]` settings.
+///
+/// Returns the new content or what the command prints to stderr.
+fn bump_file(entry: &str, before: &str) -> eyre::Result<Result<String, String>> {
+    let config = formatdoc! {r#"
+        [tool.bumpversion]
+        current_version = "1.2.3"
+
+        [[tool.bumpversion.files]]
+        filename = "file"
+        {entry}
+    "#};
+    let temp = repo_with(".bumpversion.toml", &config)?;
+    let file = temp.path().join("file");
+    fs::write(&file, before)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(temp.path())
+        .args(["patch", "--allow-dirty"])
+        .output()?;
+    let after = fs::read_to_string(&file)?;
+    if output.status.success() {
+        return Ok(Ok(after));
+    }
+    assert_eq!(after, before);
+    Ok(Err(String::from_utf8(output.stderr)?))
+}
+
+/// The replacement of a literal search is written as it is.
+/// With `regex = true`, it refers to capture groups as in Python, and a mistake stops the bump.
 #[test]
-fn test_dollar_sign_in_replace() -> eyre::Result<()> {
-    let temp = repo_with(
-        ".bumpversion.toml",
-        indoc! {r#"
+fn test_special_characters_in_replace() -> eyre::Result<()> {
+    let text = "$key = \"1.2.3\"\n";
+    let bump = |settings: &str| bump_file(settings, text);
+
+    let literal = indoc! {r#"
+        search = '$key = "{current_version}"'
+        replace = '$key = \g<0>\n "{new_version}"'
+    "#};
+    assert_eq!(bump(literal)?, Ok("$key = \\g<0>\\n \"1.2.4\"\n".into()));
+
+    let regex = |replace: &str| {
+        bump(&formatdoc! {r#"
+            regex = true
+            search = '(?P<name>\$\w+) (=) "{{current_version}}"'
+            replace = '{replace}'
+        "#})
+    };
+    for (replace, after) in [
+        (r"\1 \2 {new_version}", "$key = 1.2.4\n"),
+        (r"\g<name> \g<2> {new_version}", "$key = 1.2.4\n"),
+        (r"\g<1>{new_version}", "$key1.2.4\n"),
+        (r"$1 ${{name}} {new_version}", "$1 ${name} 1.2.4\n"),
+        (r"a\tb\\c\.\$1 {new_version}", "a\tb\\c\\.\\$1 1.2.4\n"),
+    ] {
+        assert_eq!(regex(replace)?, Ok(after.into()), "{replace}");
+    }
+    for (replace, error) in [
+        (r"\3", r#"the search has no capture group "3""#),
+        // The version continues the number of the group.
+        (
+            r"\1{new_version}",
+            r#"the search has no capture group "11""#,
+        ),
+        (r"\g<other>", r#"the search has no capture group "other""#),
+        (r"\q", r"invalid escape `\q`"),
+        (r"{new_version}\", r"invalid escape `\`"),
+    ] {
+        let stderr = regex(replace)?.err().unwrap_or_default();
+        assert!(stderr.contains(error), "{replace}: {stderr}");
+    }
+    Ok(())
+}
+
+/// A search can span lines, whichever way they end, and the file keeps its line endings.
+#[test]
+fn test_searches_across_lines() -> eyre::Result<()> {
+    let literal = indoc! {r#"
+        search = """
+        name = widget
+        version = {current_version}
+        """
+        replace = """
+        name = widget
+        version = {new_version}
+        """
+    "#};
+    let regex = indoc! {r"
+        regex = true
+        search = '^(name = widget$.*?^version = ){current_version}$'
+        replace = '\g<1>{new_version}'
+    "};
+    let text = |widget: &str| {
+        formatdoc! {"
+            version = 1.2.3
+            name = widget
+            version = {widget}
+            name = other
+            version = 1.2.3
+        "}
+    };
+    let (before, after) = (text("1.2.3"), text("1.2.4"));
+    for settings in [literal, regex] {
+        assert_eq!(bump_file(settings, &before)?, Ok(after.clone()));
+        let windows = |text: &str| text.replace('\n', "\r\n");
+        assert_eq!(
+            bump_file(&windows(settings), &windows(&before))?,
+            Ok(windows(&after))
+        );
+    }
+    // A file that mixes both keeps every one of them.
+    let mixed = |text: &str| text.replacen('\n', "\r\n", 1);
+    assert_eq!(bump_file(regex, &mixed(&before))?, Ok(mixed(&after)));
+    Ok(())
+}
+
+/// A file entry inherits `search` and `regex` independently of each other.
+#[test]
+fn test_file_entry_overrides_regex_alone() -> eyre::Result<()> {
+    let toml = |global: bool, entry: bool| {
+        formatdoc! {r#"
             [tool.bumpversion]
             current_version = "1.2.3"
+            search = "^{{current_version}}$"
+            regex = {global}
 
             [[tool.bumpversion.files]]
-            filename = "literal.php"
-            search = '$version = "{current_version}"'
-            replace = '$version = "{new_version}"'
+            filename = "VERSION"
+            regex = {entry}
+        "#}
+    };
+    let ini = |global: bool, entry: bool| {
+        formatdoc! {"
+            [bumpversion:file:VERSION]
+            regex = {entry}
 
-            [[tool.bumpversion.files]]
-            filename = "regex.php"
-            regex = true
-            search = '(\$\w+) = "{current_version}"'
-            replace = '$1 = "{new_version}"'
-        "#},
-    )?;
-    let dir = temp.path();
-    let files = ["literal.php", "regex.php"];
-    for file in files {
-        fs::write(dir.join(file), "$version = \"1.2.3\";\n")?;
-    }
-
-    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-        .current_dir(dir)
-        .args(["patch", "--allow-dirty"])
-        .assert()
-        .success();
-    for file in files {
-        let after = fs::read_to_string(dir.join(file))?;
-        assert_eq!(after, "$version = \"1.2.4\";\n", "{file}");
+            [bumpversion]
+            current_version = 1.2.3
+            search = ^{{current_version}}$
+            regex = {global}
+        "}
+    };
+    for (global, entry, before, after) in [
+        (false, true, "1.2.3", "1.2.4"),
+        (true, false, "^1.2.3$", "1.2.4"),
+    ] {
+        for (name, config) in [
+            (".bumpversion.toml", toml(global, entry)),
+            (".bumpversion.cfg", ini(global, entry)),
+        ] {
+            let temp = repo_with(name, &config)?;
+            let dir = temp.path();
+            fs::write(dir.join("VERSION"), before)?;
+            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                .current_dir(dir)
+                .args(["patch", "--allow-dirty"])
+                .assert()
+                .success();
+            assert_eq!(fs::read_to_string(dir.join("VERSION"))?, after, "{name}");
+        }
     }
     Ok(())
 }

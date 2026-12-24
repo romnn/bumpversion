@@ -26,11 +26,15 @@
 - **Breaking: A misspelled bumpversion section in an INI config stops the bump.** With one such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`, the release could go ahead without that file.
 - **Breaking: The options under `[DEFAULT]` in an INI config apply to every section that does not set them**, as in bump-my-version. They used to be ignored, and so did options before the first section, which now count as defaults too.
 - **Breaking: `regex = True` in `[bumpversion]` of an INI config applies to the file sections before it as well.** Their `search` used to be taken literally. Set `regex = False` in a file section whose `search` is literal text.
+- **Breaking: `search` and `regex` are inherited separately.** A file entry that sets only `regex` applies it to the global `search`, and `--regex` applies to a `search` from the config.
+- **Breaking: With `regex = true`, `replace` refers to capture groups as Python does.** Write `\1` or `\g<name>` instead of `$1` or `${name}`. An unknown group is an error.
+- **Breaking: A `.` in a regex `search` also matches a line break**, as in bump-my-version. Write `[^\n]*` instead of `.*` to stay on the line.
+- **A `search` with several lines matches in a file with Windows line endings**, which the file keeps.
 - **Breaking: When an INI section sets an option under both of its names, the one that bump-my-version knows wins.** These are `message` before `commit_message` and `sign_tags` before `sign_tag`.
 - **`parse = None` and `values = None` in an INI config mean unset**, as for every other option.
 - **Breaking: A bump stops before it rewrites anything when a configured file does not contain the searched text**, as in bump-my-version. The release used to go ahead without that file. Set `ignore_missing_version = true` or pass `--ignore-missing-version` to allow it.
 - **A file that holds the version as the config spells it is bumped.** With `current_version = "1.2"` and a `serialize` that writes `1.2.0`, a file with `1.2` used to stay as it was.
-- **Breaking: A `$` in `replace` is a literal dollar sign unless `regex = true` is set.** `$version = "{new_version}"` used to lose `$version`. Write `$` instead of `$$`.
+- **Breaking: A `$` in `replace` is a literal dollar sign.** `$version = "{new_version}"` used to lose `$version`. Write `$` instead of `$$`.
 - **A config file that is one of its own version files is updated once.** A bump from `1.2` to `1.2.1` used to leave `current_version = 1.2.1.1` in it.
 - **Breaking: The config's `current_version` always becomes the new version.** The global `search` and `replace` used to be applied to it, so a `search` such as `version: {current_version}` left it at the old version.
 - **A bump keeps the line endings of a TOML config, and a comment behind its `current_version`.**

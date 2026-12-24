@@ -1,7 +1,6 @@
 use crate::{
     config::{
-        self, FileConfig, GlobalConfig, InputFile, RegexTemplate, VersionComponentSpec,
-        pyproject_toml::ValueKind,
+        self, FileConfig, GlobalConfig, InputFile, VersionComponentSpec, pyproject_toml::ValueKind,
     },
     diagnostics::{FileId, Span},
     f_string::{self, PythonFormatString},
@@ -332,25 +331,6 @@ pub(crate) fn parse_part_config(
     })
 }
 
-fn parse_search_pattern(
-    value: ini::SectionProxy<'_>,
-    is_regex: Option<bool>,
-) -> Result<(Option<bool>, Option<RegexTemplate>), ParseError> {
-    let search_is_regex_compat = get_optional_bool(value, "regex")?.or(is_regex);
-    let search = get_option(value, "search")
-        .map(|search| {
-            if search_is_regex_compat == Some(true) {
-                let format_string = as_format_string(search)?;
-                Ok(RegexTemplate::Regex(format_string))
-            } else {
-                let format_string = as_format_string(search)?;
-                Ok(RegexTemplate::Escaped(format_string))
-            }
-        })
-        .transpose()?;
-    Ok((search_is_regex_compat, search))
-}
-
 fn get_optional_bool(value: ini::SectionProxy<'_>, key: &str) -> Result<Option<bool>, ParseError> {
     get_option(value, key).as_ref().map(as_bool).transpose()
 }
@@ -375,7 +355,6 @@ fn get_optional_path_array(
 /// The `[bumpversion]` section of an INI document.
 struct GlobalSection {
     config: GlobalConfig,
-    search_is_regex_compat: Option<bool>,
     /// Where the document has the value of `config.current_version`.
     current_version_span: Option<Span>,
 }
@@ -385,7 +364,10 @@ fn parse_global_config(value: ini::SectionProxy<'_>) -> Result<GlobalSection, Pa
     let current_version_span = current_version.as_ref().map(|version| version.span.clone());
     let current_version = current_version.map(ini::Spanned::into_inner);
 
-    let (search_is_regex_compat, search) = parse_search_pattern(value, None)?;
+    let search = get_option(value, "search")
+        .map(as_format_string)
+        .transpose()?;
+    let regex = get_optional_bool(value, "regex")?;
 
     let allow_dirty = get_optional_bool(value, "allow_dirty")?;
     let parse_version_pattern = get_option(value, "parse").map(as_regex).transpose()?;
@@ -434,7 +416,6 @@ fn parse_global_config(value: ini::SectionProxy<'_>) -> Result<GlobalSection, Pa
     let additional_files = get_optional_path_array(value, "additional_files")?;
 
     Ok(GlobalSection {
-        search_is_regex_compat,
         current_version_span,
         config: GlobalConfig {
             allow_dirty,
@@ -442,6 +423,7 @@ fn parse_global_config(value: ini::SectionProxy<'_>) -> Result<GlobalSection, Pa
             parse_version_pattern,
             serialize_version_patterns,
             search,
+            regex,
             replace,
             no_configured_files,
             ignore_missing_files,
@@ -466,11 +448,11 @@ fn parse_global_config(value: ini::SectionProxy<'_>) -> Result<GlobalSection, Pa
     })
 }
 
-pub(crate) fn parse_file_config(
-    value: ini::SectionProxy<'_>,
-    search_is_regex_compat: Option<bool>,
-) -> Result<FileConfig, ParseError> {
-    let (_, search) = parse_search_pattern(value, search_is_regex_compat)?;
+pub(crate) fn parse_file_config(value: ini::SectionProxy<'_>) -> Result<FileConfig, ParseError> {
+    let search = get_option(value, "search")
+        .map(as_format_string)
+        .transpose()?;
+    let regex = get_optional_bool(value, "regex")?;
     let parse_version_pattern = get_option(value, "parse").map(as_regex).transpose()?;
     let serialize_version_patterns = get_option(value, "serialize")
         .map(|value| as_spanned_string_array(value, true))
@@ -503,6 +485,7 @@ pub(crate) fn parse_file_config(
         parse_version_pattern,
         serialize_version_patterns,
         search,
+        regex,
         replace,
         ignore_missing_file,
         ignore_missing_version,
@@ -580,32 +563,26 @@ impl Document {
 
         let mut out = config::Config::default();
         let mut found = false;
-        let mut search_is_regex_compat = None;
         let mut current_version_span = None;
 
-        // The other sections fall back on `regex` in the global section, wherever that is.
-        let mut sections = config
+        let sections = config
             .section_names()
-            .filter_map(|name| Some((Section::parse(name), config.section(name)?)))
-            .collect::<Vec<_>>();
-        sections.sort_by_key(|(kind, _)| !matches!(kind, Some(Section::Global)));
-
-        for (kind, section) in sections {
+            .filter_map(|name| config.section(name));
+        for section in sections {
             let section_name = &section.section.name;
-            match kind {
+            match Section::parse(section_name) {
                 Some(Section::Global) => {
                     GlobalSection {
                         config: out.global,
-                        search_is_regex_compat,
                         current_version_span,
                     } = parse_global_config(section)?;
                 }
                 Some(Section::File { path }) => {
-                    let config = parse_file_config(section, search_is_regex_compat)?;
+                    let config = parse_file_config(section)?;
                     out.files.push((InputFile::Path(path.into()), config));
                 }
                 Some(Section::Glob { pattern }) => {
-                    let config = parse_file_config(section, search_is_regex_compat)?;
+                    let config = parse_file_config(section)?;
                     out.files.push((InputFile::glob(pattern), config));
                 }
                 Some(Section::Part { name }) => {
@@ -771,25 +748,25 @@ mod tests {
                 (
                     InputFile::Path("CHANGELOG.md".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [Value::String("Unreleased".to_string())]
                                 .into_iter()
                                 .collect(),
-                        )),
+                        ),
                         ..FileConfig::empty()
                     },
                 ),
                 (
                     InputFile::Path("CHANGELOG.md".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [
                                 Value::Argument("current_version".to_string()),
                                 Value::String("...HEAD".to_string()),
                             ]
                             .into_iter()
                             .collect(),
-                        )),
+                        ),
                         replace: Some("{current_version}...{new_version}".to_string()),
                         ..FileConfig::empty()
                     },
@@ -867,7 +844,7 @@ mod tests {
                 (
                     InputFile::Path("setup.py".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [
                                 Value::String(r#"version = ""#.to_string()),
                                 Value::Argument("current_version".to_string()),
@@ -875,7 +852,7 @@ mod tests {
                             ]
                             .into_iter()
                             .collect(),
-                        )),
+                        ),
                         replace: Some(r#"version = "{new_version}""#.to_string()),
                         ..FileConfig::empty()
                     },
@@ -883,7 +860,7 @@ mod tests {
                 (
                     InputFile::Path("favico/__init__.py".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             vec![
                                 Value::String(r#"__version__ = ""#.to_string()),
                                 Value::Argument("current_version".to_string()),
@@ -891,7 +868,7 @@ mod tests {
                             ]
                             .into_iter()
                             .collect(),
-                        )),
+                        ),
                         replace: Some(r#"__version__ = "{new_version}""#.to_string()),
                         ..FileConfig::empty()
                     },
@@ -899,14 +876,14 @@ mod tests {
                 (
                     InputFile::Path("file1".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [
                                 Value::String("dots: ".to_string()),
                                 Value::Argument("current_version".to_string()),
                             ]
                             .into_iter()
                             .collect(),
-                        )),
+                        ),
                         replace: Some("dots: {new_version}".to_string()),
                         ..FileConfig::empty()
                     },
@@ -914,14 +891,14 @@ mod tests {
                 (
                     InputFile::Path("file2".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [
                                 Value::String("dashes: ".to_string()),
                                 Value::Argument("current_version".to_string()),
                             ]
                             .into_iter()
                             .collect(),
-                        )),
+                        ),
                         replace: Some("dashes: {new_version}".to_string()),
                         parse_version_pattern: Some(
                             regex::Regex::new(r"(?P<major>\d+)-(?P<minor>\d+)-(?P<patch>\d+)")?
@@ -1038,11 +1015,11 @@ mod tests {
                 (
                     InputFile::Path("CHANGELOG.md".into()),
                     FileConfig {
-                        search: Some(RegexTemplate::Escaped(
+                        search: Some(
                             [Value::String("**unreleased**".to_string())]
                                 .into_iter()
                                 .collect(),
-                        )),
+                        ),
                         replace: Some(
                             indoc::indoc! {
                                 r"
@@ -1096,7 +1073,7 @@ mod tests {
             files: vec![(
                 InputFile::Path("MULTILINE_SEARCH.md".into()),
                 FileConfig {
-                    search: Some(RegexTemplate::Escaped(
+                    search: Some(
                         [
                             Value::String(
                                 indoc::indoc! {"
@@ -1109,7 +1086,7 @@ mod tests {
                         ]
                         .into_iter()
                         .collect(),
-                    )),
+                    ),
                     replace: Some(
                         indoc::indoc! {"
                             **unreleased**
@@ -1150,7 +1127,7 @@ mod tests {
             files: vec![(
                 InputFile::Path("MULTILINE_SEARCH.md".into()),
                 FileConfig {
-                    search: Some(RegexTemplate::Escaped(
+                    search: Some(
                         [
                             Value::String(
                                 indoc::indoc! {"
@@ -1163,7 +1140,7 @@ mod tests {
                         ]
                         .into_iter()
                         .collect(),
-                    )),
+                    ),
                     replace: Some(
                         indoc::indoc! {"
                             **unreleased**,
@@ -1260,8 +1237,8 @@ mod tests {
         "};
         let config = parse_ini(config, &BufferedPrinter::default())?.0?;
         let search = config
-            .and_then(|config| config.files.into_iter().next())
-            .and_then(|(_, file)| file.search);
+            .and_then(|config| config.finalize().files.into_iter().next())
+            .map(|(_, file)| file.search);
         let expected = PythonFormatString(vec![Value::String("^version".to_string())]);
         similar_asserts::assert_eq!(search, Some(RegexTemplate::Regex(expected)));
         Ok(())
@@ -1269,13 +1246,9 @@ mod tests {
 
     /// Bumps the `current_version` of an INI config to 1.2.4.
     fn bump(ini: &str) -> eyre::Result<String> {
-        let mut modification = Modification {
-            before: ini.to_string(),
-            after: ini.to_string(),
-            replacements: vec![],
-        };
+        let mut modification = Modification::new(ini.to_string());
         super::replace_version(&mut modification, "1.2.4")?;
-        Ok(modification.after)
+        Ok(modification.content_to_write().into_owned())
     }
 
     /// A bump rewrites the `current_version` that the reader finds and nothing else, whatever the

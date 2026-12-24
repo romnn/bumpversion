@@ -176,7 +176,8 @@ where
                 path,
                 ..config_file
             };
-            let config = files::read(&config_file.path).await?;
+            // A value with several lines means the same whichever way the lines end.
+            let config = files::read(&config_file.path).await?.replace("\r\n", "\n");
 
             let file_id = printer.add_source_file(&config_file.path, config.clone());
 
