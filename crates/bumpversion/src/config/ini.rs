@@ -496,6 +496,8 @@ pub(crate) fn parse_file_config(
         .map(as_bool)
         .transpose()?;
     let ignore_missing_version = get_optional_bool(value, "ignore_missing_version")?;
+    let include_bumps = get_optional_string_array(value, "include_bumps")?;
+    let exclude_bumps = get_optional_string_array(value, "exclude_bumps")?;
 
     Ok(FileConfig {
         parse_version_pattern,
@@ -504,6 +506,8 @@ pub(crate) fn parse_file_config(
         replace,
         ignore_missing_file,
         ignore_missing_version,
+        include_bumps,
+        exclude_bumps,
     })
 }
 

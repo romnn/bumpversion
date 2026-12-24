@@ -2,7 +2,7 @@
 //!
 //! Handles reading, modifying, and writing files based on configuration.
 use crate::{
-    config::{self, FileChange, InputFile, RegexTemplate, VersionComponentConfigs},
+    config::{self, FinalizedFileConfig, InputFile, RegexTemplate},
     f_string::{self, PythonFormatString},
     version::{self, Version},
 };
@@ -74,7 +74,7 @@ pub enum ReplaceVersionError {
 pub fn replace_version<K, V, S>(
     path: &Path,
     modification: &mut Modification,
-    changes: &[FileChange],
+    changes: &[FinalizedFileConfig],
     current_version: &Version,
     new_version: &Version,
     ctx: &HashMap<K, V, S>,
@@ -514,16 +514,16 @@ fn resolve_glob_files(
     Ok(matched)
 }
 
-/// Mapping from file paths to the list of version `FileChange`s to apply.
+/// Mapping from file paths to the changes that its entries make.
 ///
 /// A path is the one that its `[[files]]` entry produces.
 /// `included_paths` and `excluded_paths` select it, and it is staged under that path.
 /// Several paths can lead to one file, which [`Modifications`] finds out when it reads them.
-pub type FileMap = IndexMap<PathBuf, Vec<FileChange>>;
+pub type FileMap = IndexMap<PathBuf, Vec<FinalizedFileConfig>>;
 
 /// Build the file map from `config`, expanding glob patterns and relative paths.
 ///
-/// Applies `parts` (version component configs) and resolves paths under `base_dir`.
+/// A relative path is resolved under `base_dir`.
 /// A relative glob pattern is expanded in the current directory.
 ///
 /// # Errors
@@ -532,7 +532,6 @@ pub type FileMap = IndexMap<PathBuf, Vec<FileChange>>;
 /// be canonicalized.
 pub fn resolve_files_from_config(
     config: &mut config::FinalizedConfig,
-    parts: &VersionComponentConfigs,
     base_dir: &Path,
 ) -> Result<FileMap, Error> {
     let files = config.files.drain(..);
@@ -547,7 +546,6 @@ pub fn resolve_files_from_config(
                 InputFile::Path(path) => Ok(vec![path.clone()]),
             }?;
 
-            let file_change = FileChange::new(file_config, parts);
             Ok(new_files
                 .into_iter()
                 .map(|file| {
@@ -561,12 +559,12 @@ pub fn resolve_files_from_config(
                             .map_err(|source| IoError::new(source, file))
                     }
                 })
-                .map(move |file| file.map(|file| (file, file_change.clone()))))
+                .map(move |file| file.map(|file| (file, file_config.clone()))))
         })
         .collect::<Result<_, Error>>()?;
 
     let new_files = new_files.into_iter().flatten().try_fold(
-        IndexMap::<PathBuf, Vec<FileChange>>::new(),
+        IndexMap::<PathBuf, Vec<FinalizedFileConfig>>::new(),
         |mut acc, res| {
             let (file, config) = res?;
             acc.entry(file).or_default().push(config);
@@ -580,7 +578,7 @@ pub fn resolve_files_from_config(
 pub fn files_to_modify(
     config: &config::FinalizedConfig,
     file_map: FileMap,
-) -> impl Iterator<Item = (PathBuf, Vec<FileChange>)> + use<'_> {
+) -> impl Iterator<Item = (PathBuf, Vec<FinalizedFileConfig>)> + use<'_> {
     let excluded_paths_from_config: HashSet<&PathBuf> = config
         .global
         .excluded_paths

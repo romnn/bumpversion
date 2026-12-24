@@ -2536,6 +2536,71 @@ fn test_global_search_does_not_apply_to_the_config() -> eyre::Result<()> {
     Ok(())
 }
 
+/// `include_bumps` and `exclude_bumps` limit an entry to the bumps of some components.
+/// A bump to a given version has no component, so it changes every file.
+#[test]
+fn test_entries_are_limited_to_some_components() -> eyre::Result<()> {
+    let toml = indoc! {r#"
+        [tool.bumpversion]
+        current_version = "1.2.3"
+        commit = true
+
+        [[tool.bumpversion.files]]
+        filename = "ALL"
+
+        [[tool.bumpversion.files]]
+        filename = "INCLUDE"
+        include_bumps = ["major", "minor"]
+
+        [[tool.bumpversion.files]]
+        filename = "EXCLUDE"
+        include_bumps = ["minor", "patch"]
+        exclude_bumps = ["patch"]
+    "#};
+    let ini = indoc! {"
+        [bumpversion]
+        current_version = 1.2.3
+        commit = True
+
+        [bumpversion:file:ALL]
+
+        [bumpversion:file:INCLUDE]
+        include_bumps =
+            major
+            minor
+
+        [bumpversion:file:EXCLUDE]
+        include_bumps = minor,patch
+        exclude_bumps = patch
+    "};
+    for (config_name, config) in [(".bumpversion.toml", toml), (".bumpversion.cfg", ini)] {
+        for (args, changed) in [
+            (&["patch"][..], &["ALL"][..]),
+            (&["minor"], &["ALL", "EXCLUDE", "INCLUDE"]),
+            (&["major"], &["ALL", "INCLUDE"]),
+            (&["--new-version", "1.2.4"], &["ALL", "EXCLUDE", "INCLUDE"]),
+        ] {
+            let temp = repo_with(config_name, config)?;
+            let dir = temp.path();
+            for file in ["ALL", "INCLUDE", "EXCLUDE"] {
+                fs::write(dir.join(file), "1.2.3")?;
+            }
+            git_commit_all(dir)?;
+
+            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                .current_dir(dir)
+                .args(args)
+                .assert()
+                .success();
+            assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+            let diff = git_stdout(dir, &["diff", "--name-only", "HEAD~1", "HEAD"])?;
+            let diff: Vec<&str> = diff.lines().filter(|file| *file != config_name).collect();
+            assert_eq!(diff, changed, "{config_name} {args:?}");
+        }
+    }
+    Ok(())
+}
+
 /// `excluded_paths` and `--no-configured-files` select a file by the path that its entry spells,
 /// which for a symlink is not the path of its target.
 #[cfg(unix)]

@@ -97,6 +97,19 @@ A broad pattern can take in files you did not mean, so use `glob_exclude` for th
 
 The same file can be named by more than one entry. Each entry's changes are applied in config order.
 
+## Files for some bumps only
+
+`include_bumps` limits an entry to the bumps of the components it names, and `exclude_bumps` leaves
+some out. A file that states which major version it is compatible with changes only with that one:
+
+```toml {title=".bumpversion.toml"}
+[[tool.bumpversion.files]]
+filename = "COMPATIBILITY"
+include_bumps = ["major"]
+```
+
+`--new-version` names no component, so it changes every file.
+
 ## Missing files and missing versions
 
 A configured file that does not exist fails the run:
