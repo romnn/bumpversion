@@ -2655,6 +2655,70 @@ fn test_config_that_is_its_own_version_file_is_bumped_once() -> eyre::Result<()>
     Ok(())
 }
 
+/// The version of the Python project follows the one of a config in the same `pyproject.toml`.
+/// It is left alone if it is another version, or if the config is in another file.
+#[test]
+fn test_static_project_version_is_bumped() -> eyre::Result<()> {
+    let pyproject = |project: &str, current: &str, entry: &str| {
+        formatdoc! {r#"
+            [project]
+            name = "widget"
+            version = '{project}'  # shown on the package index
+            dependencies = ["gadget==1.2.3"]
+
+            [tool.bumpversion]
+            current_version = "{current}"
+            {entry}
+        "#}
+    };
+    let own_entry = indoc! {r#"
+        [[tool.bumpversion.files]]
+        filename = "pyproject.toml"
+        search = "version = '{current_version}'"
+        replace = "version = '{new_version}'"
+    "#};
+    let bump = |dir: &Path| -> eyre::Result<String> {
+        let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["patch", "--allow-dirty"])
+            .output()?;
+        let stderr = String::from_utf8(output.stderr)?;
+        assert!(output.status.success(), "{stderr}");
+        Ok(stderr)
+    };
+
+    for (entry, before, after, has_warning) in [
+        ("", "1.2.3", "1.2.4", false),
+        (own_entry, "1.2.3", "1.2.4", false),
+        ("", "0.9.0", "0.9.0", true),
+    ] {
+        let temp = repo_with("pyproject.toml", &pyproject(before, "1.2.3", entry))?;
+        let stderr = bump(temp.path())?;
+        let bumped = fs::read_to_string(temp.path().join("pyproject.toml"))?.replace('"', "'");
+        assert_eq!(bumped, pyproject(after, "1.2.4", entry).replace('"', "'"));
+        assert_eq!(
+            stderr.contains(r#"project.version stays "0.9.0""#),
+            has_warning,
+            "{stderr}"
+        );
+    }
+
+    let project = indoc! {r#"
+        [project]
+        version = "1.2.3"
+    "#};
+    let temp = repo_with("pyproject.toml", project)?;
+    let config = indoc! {r#"
+        [tool.bumpversion]
+        current_version = "1.2.3"
+    "#};
+    fs::write(temp.path().join(".bumpversion.toml"), config)?;
+    assert_eq!(bump(temp.path())?, "");
+    let after = fs::read_to_string(temp.path().join("pyproject.toml"))?;
+    assert_eq!(after, project);
+    Ok(())
+}
+
 /// The global `search` and `replace` are for the version files.
 /// The config's own `current_version` becomes the new version whatever they say, and nothing else in
 /// the config changes, such as its line endings.

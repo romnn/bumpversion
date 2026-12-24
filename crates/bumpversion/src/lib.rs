@@ -113,7 +113,7 @@ fn parse_config(
     let strict = true;
     let path = config_file.path.clone();
     match config_file.format {
-        config::ConfigFormat::Toml => {
+        config::ConfigFormat::Toml | config::ConfigFormat::PyprojectToml => {
             let res = config::Config::from_pyproject_toml(contents, file_id, strict, diagnostics);
             if let Err(ref err) = res {
                 diagnostics.extend(err.to_diagnostics(file_id));
@@ -510,6 +510,7 @@ where
                 &configured_files,
                 &current_version,
                 &new_version,
+                current_version_serialized,
                 &new_version_serialized,
                 &ctx_with_new_version,
             )
@@ -757,8 +758,8 @@ where
     /// Work out the changes to the configured files and the config file, without writing them.
     ///
     /// The paths are resolved here, after the setup hooks, which may change where they lead.
-    /// The changes to a file are made in the order of `configured_files`, and the config file's
-    /// `current_version` is replaced last.
+    /// The changes to a file are made in the order of `configured_files`, and the versions in the
+    /// config file are replaced last.
     ///
     /// The files are sorted by path and followed by the config file, unless it is one of them.
     async fn modifications(
@@ -766,6 +767,7 @@ where
         configured_files: &FileMap,
         current_version: &version::Version,
         new_version: &version::Version,
+        current_version_serialized: &str,
         new_version_serialized: &str,
         ctx: &HashMap<String, String>,
     ) -> Result<files::Modifications, files::ReplaceVersionError> {
@@ -804,6 +806,14 @@ where
                 }
                 config::ConfigFormat::Toml => {
                     config::toml::replace_version(modification, new_version_serialized)?;
+                }
+                config::ConfigFormat::PyprojectToml => {
+                    config::toml::replace_version(modification, new_version_serialized)?;
+                    config::toml::replace_project_version(
+                        modification,
+                        current_version_serialized,
+                        new_version_serialized,
+                    )?;
                 }
                 // bumpversion does not write this format yet.
                 config::ConfigFormat::CargoToml => {}

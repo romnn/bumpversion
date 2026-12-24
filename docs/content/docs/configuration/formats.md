@@ -63,7 +63,7 @@ The native format, laid out in three parts:
 - **Each file** is an entry in an array of tables.
 - **Each component's settings** sit under `parts`.
 
-This `pyproject.toml` keeps the version in two places:
+This `pyproject.toml` keeps the version in two places, and `__init__.py` in a third one:
 
 ```toml {title="pyproject.toml"}
 [project]
@@ -78,14 +78,11 @@ tag_name = "v{new_version}"
 message = "chore(release): {current_version} → {new_version}"
 
 [[tool.bumpversion.files]]
-filename = "pyproject.toml"
-
-[[tool.bumpversion.files]]
 filename = "src/widget/__init__.py"
 ```
 
-Both `version` under `[project]` and `current_version` hold `0.3.1`, so the entry for
-`pyproject.toml` rewrites both.
+A bump sets `current_version` and `version` under `[project]`, so `pyproject.toml` needs no entry of
+its own. A `version` that is not the current version stays, with a warning.
 
 ### Regexes in TOML
 

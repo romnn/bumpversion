@@ -1,31 +1,66 @@
 use crate::files::{Modification, ReplaceVersionError};
+use std::ops::Range;
 use toml_edit::{Document, Item, Value};
 
-/// Set `current_version` to `new_version` in the pending content of the configuration file.
+/// Returns the string under `keys` and where the document has it.
+fn find_string(
+    document: &str,
+    keys: &[&str],
+) -> Result<Option<(String, Range<usize>)>, toml_edit::TomlError> {
+    let document = Document::parse(document)?;
+    let value = keys
+        .iter()
+        .try_fold(document.as_item(), |item, key| item.get(key))
+        .and_then(Item::as_value);
+    Ok(value.and_then(|value| Some((value.as_str()?.to_string(), value.span()?))))
+}
+
+/// Set the string at `span`, which is `version`, to `new_version`.
 ///
-/// Only the value changes, so the rest of the file keeps its formatting and its line endings.
+/// Only the string changes, so the rest of the file keeps its formatting and its line endings.
+fn set_version(
+    modification: &mut Modification,
+    span: Range<usize>,
+    version: String,
+    new_version: &str,
+) {
+    let value = Value::from(new_version).to_string();
+    modification.after.replace_range(span, &value);
+    modification.report_current_version(version, new_version);
+}
+
+/// Set `current_version` to `new_version` in the pending content of the configuration file.
 pub(crate) fn replace_version(
     modification: &mut Modification,
     new_version: &str,
 ) -> Result<(), ReplaceVersionError> {
-    let document = Document::parse(modification.after.as_str())?;
-    let value = ["tool", "bumpversion", "current_version"]
-        .iter()
-        .try_fold(document.as_item(), |item, key| item.get(key))
-        .and_then(Item::as_value);
-    let Some((version, span)) = value.and_then(|value| value.as_str().zip(value.span())) else {
-        tracing::info!("the config file sets no current_version");
-        return Ok(());
-    };
-    // A change to the config as one of the configured files can have set it already.
-    if version == new_version {
-        return Ok(());
+    let keys = ["tool", "bumpversion", "current_version"];
+    match find_string(&modification.after, &keys)? {
+        None => tracing::info!("the config file sets no current_version"),
+        // A change to the config as one of the configured files can have set it already.
+        Some((version, _)) if version == new_version => {}
+        Some((version, span)) => set_version(modification, span, version, new_version),
     }
+    Ok(())
+}
 
-    let version = version.to_string();
-    let value = Value::from(new_version).to_string();
-    modification.after.replace_range(span, &value);
-    modification.report_current_version(version, new_version);
+/// Set the version of the Python project in a `pyproject.toml` to `new_version`.
+///
+/// A project whose version is not `current_version` has a version of its own, which stays.
+pub(crate) fn replace_project_version(
+    modification: &mut Modification,
+    current_version: &str,
+    new_version: &str,
+) -> Result<(), ReplaceVersionError> {
+    match find_string(&modification.after, &["project", "version"])? {
+        Some((version, span)) if version == current_version => {
+            set_version(modification, span, version, new_version);
+        }
+        Some((version, _)) if version != new_version => tracing::warn!(
+            "project.version stays {version:?}, because it is not the current version"
+        ),
+        _ => {}
+    }
     Ok(())
 }
 

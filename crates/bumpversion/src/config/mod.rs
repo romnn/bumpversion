@@ -72,8 +72,10 @@ pub enum Error {
 /// How a configuration file is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ConfigFormat {
-    /// TOML with a `[tool.bumpversion]` table, as in `.bumpversion.toml` and `pyproject.toml`.
+    /// TOML with a `[tool.bumpversion]` table, as in `.bumpversion.toml`.
     Toml,
+    /// `pyproject.toml`, which can also hold the version of the Python project.
+    PyprojectToml,
     /// INI with a `[bumpversion]` section, as in `.bumpversion.cfg`.
     BumpversionCfg,
     /// INI in the layout of `setup.cfg`.
@@ -102,6 +104,7 @@ impl ConfigFile {
         let format = match path.file_name().and_then(std::ffi::OsStr::to_str) {
             Some("setup.cfg") => ConfigFormat::SetupCfg,
             Some("Cargo.toml") => ConfigFormat::CargoToml,
+            Some("pyproject.toml") => ConfigFormat::PyprojectToml,
             _ => match path.extension().and_then(std::ffi::OsStr::to_str) {
                 Some("cfg" | "ini") => ConfigFormat::BumpversionCfg,
                 _ => ConfigFormat::Toml,
