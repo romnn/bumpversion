@@ -545,6 +545,7 @@ fn test_rust_log_env_var_is_honored() -> eyre::Result<()> {
 #[test]
 fn test_color_flag_controls_the_whole_report() -> eyre::Result<()> {
     let temp = armed_repo()?;
+    git_commit_all(temp.path())?;
     let report = |color: &str, clicolor_force: &str| -> eyre::Result<String> {
         let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
             .current_dir(temp.path())
@@ -959,7 +960,7 @@ fn test_dirty_working_directory_is_reported_cleanly() -> eyre::Result<()> {
     Ok(())
 }
 
-/// An untracked config stops a bump that commits before it writes anything.
+/// An untracked config stops a bump that commits before it writes anything, and its dry run.
 #[test]
 fn test_untracked_config_stops_the_bump_before_it_writes() -> eyre::Result<()> {
     let temp = armed_repo()?;
@@ -972,6 +973,11 @@ fn test_untracked_config_stops_the_bump_before_it_writes() -> eyre::Result<()> {
         cmd
     };
 
+    bump()
+        .arg("--dry-run")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(".bumpversion.toml' did not match"));
     bump()
         .assert()
         .failure()
@@ -1648,6 +1654,7 @@ fn test_commit_all_in_the_config_respects_no_allow_dirty() -> eyre::Result<()> {
 #[test]
 fn test_flags_override_the_environment_and_the_config() -> eyre::Result<()> {
     let temp = armed_repo()?;
+    git_commit_all(temp.path())?;
 
     // The arguments, the environment, and whether the bump would create a tag.
     // The config sets `tag = true`.
@@ -2792,6 +2799,48 @@ fn test_missing_version_file_stops_the_bump_before_it_writes() -> eyre::Result<(
 
     bump(&["--ignore-missing-files"]).success();
     assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.4\n");
+    Ok(())
+}
+
+/// A missing file is treated the same whether its path is relative or absolute.
+/// With `ignore_missing_files`, the release is made without it, although git does not know it.
+#[test]
+fn test_ignored_missing_file_is_left_out_of_the_release() -> eyre::Result<()> {
+    for is_absolute in [false, true] {
+        let temp = armed_repo()?;
+        let dir = temp.path();
+        let path = if is_absolute {
+            dir.join("MISSING")
+        } else {
+            "MISSING".into()
+        };
+        let mut config = fs::read_to_string(dir.join(".bumpversion.toml"))?;
+        config += &formatdoc! {"
+
+            [[tool.bumpversion.files]]
+            filename = '{path}'
+        ", path = path.display()};
+        fs::write(dir.join(".bumpversion.toml"), config)?;
+        git_commit_all(dir)?;
+        let bump = |args: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                .current_dir(dir)
+                .args(args)
+                .arg("patch")
+                .assert()
+        };
+
+        for args in [&[][..], &["--dry-run"]] {
+            bump(args)
+                .failure()
+                .stderr(predicate::str::contains("MISSING does not exist"));
+        }
+        assert_untouched(dir)?;
+
+        bump(&["--ignore-missing-files"]).success();
+        assert_eq!(git_stdout(dir, &["show", "HEAD:VERSION"])?, "1.2.4");
+        assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    }
     Ok(())
 }
 

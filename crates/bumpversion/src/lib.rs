@@ -352,6 +352,11 @@ pub struct BumpVersion<VCS, L> {
     pub config_file: Option<config::ConfigFile>,
 }
 
+/// Whether every entry for a file allows that it does not exist.
+fn may_be_missing(changes: &[config::FileChange]) -> bool {
+    changes.iter().all(|change| change.ignore_missing_file)
+}
+
 impl<VCS, L> BumpVersion<VCS, L>
 where
     VCS: VersionControlSystem,
@@ -364,6 +369,7 @@ where
     /// The files that hold the version: the configured files and the config file.
     ///
     /// Git stages a symlink as the link it is, so the file that it leads to is listed as well.
+    /// A missing file that `ignore_missing_files` allows is left out, because git may not know it.
     ///
     /// They are insertion-ordered, because the verbose report lists them in this order and must
     /// not differ between identical runs.
@@ -371,17 +377,17 @@ where
         let config_file = self.config_file.iter().map(|file| &file.path);
         let mut version_files = IndexSet::new();
         for path in configured_files.keys().chain(config_file) {
-            version_files.insert(path.clone());
-            if path.is_symlink() {
-                match path.canonicalize() {
-                    Ok(target) => {
-                        version_files.insert(target);
-                    }
-                    // `ignore_missing_files` decides about a link that leads to no file.
-                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(source) => return Err(IoError::new(source, path)),
-                }
+            let target = match path.canonicalize() {
+                Ok(target) => Some(target),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+                Err(source) => return Err(IoError::new(source, path)),
+            };
+            let changes = configured_files.get(path);
+            if target.is_none() && changes.is_some_and(|changes| may_be_missing(changes)) {
+                continue;
             }
+            version_files.insert(path.clone());
+            version_files.extend(target.filter(|_| path.is_symlink()));
         }
         Ok(version_files)
     }
@@ -499,12 +505,6 @@ where
         let version_files = self
             .version_files(&configured_files)
             .map_err(files::ReplaceVersionError::from)?;
-        if self.config.global.commit && !self.config.global.dry_run {
-            self.check_version_files(&version_files)
-                .await
-                .map_err(BumpError::CheckTracked)?;
-        }
-
         let modifications = self
             .modifications(
                 &configured_files,
@@ -514,6 +514,12 @@ where
                 &ctx_with_new_version,
             )
             .await?;
+
+        if self.config.global.commit {
+            self.check_version_files(&version_files)
+                .await
+                .map_err(BumpError::CheckTracked)?;
+        }
 
         if !self.config.global.dry_run {
             let written = modifications.write().await;
@@ -780,7 +786,7 @@ where
                         ctx,
                     )?;
                 }
-                None if changes.iter().all(|change| change.ignore_missing_file) => {
+                None if may_be_missing(changes) => {
                     tracing::info!(?path, "file not found");
                 }
                 None => return Err(missing(path)),
