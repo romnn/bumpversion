@@ -672,63 +672,40 @@ impl config::Config {
 /// The section name holding the global configuration in both INI layouts.
 const GLOBAL_SECTION: &str = "bumpversion";
 
-/// Return the section name of an INI section header line, if it is one.
-fn section_name(line: &str) -> Option<&str> {
-    let trimmed = line.trim();
-    let inner = trimmed.strip_prefix('[')?;
-    let end = inner.find(']')?;
-    inner.get(..end).map(str::trim)
-}
-
-/// Return the key of an INI `key = value` line, if it is one.
+/// Rewrites `current_version` in the `[bumpversion]` section of an INI document.
 ///
-/// Both `=` and `:` are accepted as assignment delimiters, matching the parser,
-/// and full-line comments are skipped.
-fn assignment_key(line: &str) -> Option<&str> {
-    let trimmed = line.trim_start();
-    if trimmed.starts_with('#') || trimmed.starts_with(';') {
-        return None;
-    }
-    let delimiter = trimmed.find(['=', ':'])?;
-    trimmed.get(..delimiter).map(str::trim)
-}
-
-/// Rewrite `current_version` in the `[bumpversion]` section of an INI document.
-///
-/// This edits the text rather than round-tripping through the parser: the parser
-/// is span-based and read-only, and a textual edit preserves comments, key order,
-/// and the original spacing exactly. The substitution is confined to the one
-/// `current_version` line inside the global section, so a version string that
-/// also appears elsewhere in the file is untouched.
+/// The parser finds the value, so the reader and the writer agree on which one it is.
+/// Only the text from the start of its line to its end is searched, which keeps comments, spacing
+/// and the same version elsewhere in the file as they are.
 ///
 /// Returns `None` when there is nothing to rewrite.
 fn replace_current_version(
     before: &str,
     search: &regex::Regex,
     replacement: &str,
-) -> Option<String> {
-    let mut after = String::with_capacity(before.len());
-    let mut in_global_section = false;
-    let mut replaced = false;
+) -> Result<Option<String>, ini::Error> {
+    // The reader has reported the diagnostics of this file already.
+    let config = ini::from_str(before, Options::default(), 0, &mut vec![])?;
+    let value = config
+        .section_names()
+        .find(|name| name.as_ref().trim() == GLOBAL_SECTION)
+        .and_then(|name| config.get(name.as_ref(), "current_version"));
+    let Some(value) = value else {
+        return Ok(None);
+    };
 
-    // `split_inclusive` keeps each line's terminator, so a file with CRLF endings
-    // or no trailing newline is reproduced byte for byte.
-    for line in before.split_inclusive('\n') {
-        if let Some(name) = section_name(line) {
-            in_global_section = name == GLOBAL_SECTION;
-        } else if in_global_section
-            && !replaced
-            && assignment_key(line).is_some_and(|key| key == "current_version")
-        {
-            let updated = search.replace(line, replacement);
-            replaced = updated != line;
-            after.push_str(&updated);
-            continue;
-        }
-        after.push_str(line);
+    let text_before = before.get(..value.span.start).unwrap_or_default();
+    let line_start = text_before.rfind(['\n', '\r']).map_or(0, |end| end + 1);
+    let range = line_start..value.span.end;
+    let line = before.get(range.clone()).unwrap_or_default();
+
+    let updated = search.replace(line, replacement);
+    if updated == line {
+        return Ok(None);
     }
-
-    replaced.then_some(after)
+    let mut after = before.to_string();
+    after.replace_range(range, &updated);
+    Ok(Some(after))
 }
 
 /// Update the `current_version` key in the pending content of an INI configuration file.
@@ -738,8 +715,8 @@ fn replace_current_version(
 ///
 /// # Errors
 ///
-/// Returns [`files::ReplaceVersionError`] if the search or replace
-/// template cannot be rendered.
+/// Returns [`files::ReplaceVersionError`] if the search or replace template cannot be rendered, or
+/// if the pending content is not a valid INI document.
 pub(crate) fn replace_version<K, V>(
     modification: &mut files::Modification,
     config: &config::FinalizedConfig,
@@ -754,7 +731,7 @@ where
     let replace_pattern = &config.global.replace;
     let replacement = PythonFormatString::parse(replace_pattern)?.format(ctx, true)?;
 
-    let Some(after) = replace_current_version(&modification.after, &search_regex, &replacement)
+    let Some(after) = replace_current_version(&modification.after, &search_regex, &replacement)?
     else {
         tracing::info!("could not find current_version in the config file");
         return Ok(());

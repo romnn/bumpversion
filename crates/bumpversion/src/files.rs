@@ -51,6 +51,9 @@ pub enum ReplaceVersionError {
     /// TOML editing error.
     #[error(transparent)]
     Toml(#[from] toml_edit::TomlError),
+    /// INI editing error.
+    #[error(transparent)]
+    Ini(#[from] serde_ini_spanned::Error),
     /// A path leads to no file, and a change to it does not allow that.
     #[error("{} does not exist", path.display())]
     Missing {
