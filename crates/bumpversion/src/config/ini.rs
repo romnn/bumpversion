@@ -5,11 +5,10 @@ use crate::{
     },
     diagnostics::{FileId, Span},
     f_string::{self, PythonFormatString},
-    files,
+    files::{Modification, ReplaceVersionError},
 };
 use codespan_reporting::diagnostic::{Diagnostic, Label};
 use serde_ini_spanned as ini;
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Errors that can occur while parsing INI-based configuration.
@@ -671,55 +670,36 @@ impl config::Config {
     }
 }
 
-/// Updates `current_version` in the pending content of an INI configuration file.
+/// Set `current_version` to `new_version` in the pending content of an INI configuration file.
 ///
-/// The content is read like the configuration, and the global search sees only the line that
-/// `current_version` is read from, without its line ending.
-/// Every other line stays, such as one with the same version.
-///
-/// Crate-internal, matching [`super::toml::replace_version`]: both are driven by
-/// the bump itself rather than called directly.
+/// The content is read like the configuration, and only the value that `current_version` is read
+/// from changes.
 ///
 /// # Errors
 ///
-/// Returns [`files::ReplaceVersionError`] if the search or replace template cannot be rendered, or
-/// if the pending content is no valid configuration.
-pub(crate) fn replace_version<K, V>(
-    modification: &mut files::Modification,
-    config: &config::FinalizedConfig,
-    ctx: &HashMap<K, V>,
-) -> Result<(), files::ReplaceVersionError>
-where
-    K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
-    V: AsRef<str> + std::fmt::Debug,
-{
-    let text = &modification.after;
+/// Returns [`ReplaceVersionError`] if the pending content is no valid configuration.
+pub(crate) fn replace_version(
+    modification: &mut Modification,
+    new_version: &str,
+) -> Result<(), ReplaceVersionError> {
     // The diagnostics of this file were reported when the configuration was read.
     let allow_other_sections = true;
-    let document = Document::parse(text, 0, allow_other_sections, &mut vec![])
-        .map_err(files::ReplaceVersionError::Ini)?;
-    let Some(value_span) = document.and_then(|document| document.current_version_span) else {
+    let document = Document::parse(&modification.after, 0, allow_other_sections, &mut vec![])
+        .map_err(ReplaceVersionError::Ini)?;
+    let Some(span) = document.and_then(|document| document.current_version_span) else {
         tracing::info!("the config file sets no current_version");
         return Ok(());
     };
-
-    // The line on which the value starts, without its ending
-    let outside_of_text = || files::ReplaceVersionError::IniSpan {
-        span: value_span.clone(),
+    let Some(before) = modification.after.get(span.clone()).map(str::to_string) else {
+        return Err(ReplaceVersionError::IniSpan { span });
     };
-    let line_ending = ['\n', '\r'];
-    let before_value = text.get(..value_span.start).ok_or_else(outside_of_text)?;
-    let from_value = text.get(value_span.start..).ok_or_else(outside_of_text)?;
-    let line_start = before_value.rfind(line_ending).map_or(0, |end| end + 1);
-    let line_length = from_value.find(line_ending).unwrap_or(from_value.len());
-    let line_span = line_start..value_span.start + line_length;
-    let line = text.get(line_span.clone()).ok_or_else(outside_of_text)?;
-
-    let value = text.get(value_span.clone()).ok_or_else(outside_of_text)?;
-    if let Some((updated, replacement)) = config.replace_current_version(value, line, ctx)? {
-        modification.after.replace_range(line_span, &updated);
-        modification.replacements.push(replacement);
+    // A change to the config as one of the configured files can have set it already.
+    if before == new_version {
+        return Ok(());
     }
+
+    modification.after.replace_range(span, new_version);
+    modification.report_current_version(before, new_version);
     Ok(())
 }
 
@@ -735,7 +715,6 @@ mod tests {
     };
     use codespan_reporting::diagnostic::Diagnostic;
     use color_eyre::eyre;
-    use std::collections::HashMap;
 
     type ParseIniResult = (
         Result<Option<Config>, super::ParseError>,
@@ -1280,17 +1259,14 @@ mod tests {
         Ok(())
     }
 
-    /// Bumps an INI config from 1.2.3 to 1.2.4 with the `search` and `replace` that it configures.
+    /// Bumps the `current_version` of an INI config to 1.2.4.
     fn bump(ini: &str) -> eyre::Result<String> {
-        let config = Config::from_ini(ini, 0, &mut vec![])?;
-        let config = config.unwrap_or_default().finalize();
-        let ctx = HashMap::from([("current_version", "1.2.3"), ("new_version", "1.2.4")]);
         let mut modification = Modification {
             before: ini.to_string(),
             after: ini.to_string(),
             replacements: vec![],
         };
-        super::replace_version(&mut modification, &config, &ctx)?;
+        super::replace_version(&mut modification, "1.2.4")?;
         Ok(modification.after)
     }
 
@@ -1332,22 +1308,18 @@ mod tests {
                 current_version = <version>
             "}
             .to_string(),
-            // A search for the key and the value, and the line endings of Windows
+            // The line endings of Windows
             indoc::indoc! {"
                 [bumpversion]
                 current_version = <version>
-                search = current_version = {current_version}
-                replace = current_version = {new_version}
+                commit = True
             "}
             .replace('\n', "\r\n"),
-            // A regular expression for the whole line with the spaces at its end, and lines that end
-            // in a carriage return
+            // Spaces around the value, and lines that end in a carriage return
             indoc::formatdoc! {r"
                 [bumpversion]
                   current_version =  <version>{spaces}
-                regex = True
-                search = ^(?P<key>\s*\w+ *= *){{current_version}}(?P<spaces> *)$
-                replace = ${{{{key}}}}{{new_version}}${{{{spaces}}}}
+                commit = True
             ", spaces = "  "}
             .replace('\n', "\r"),
             // The defaults of every section

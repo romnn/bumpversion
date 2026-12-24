@@ -106,13 +106,12 @@ where
 
         let diff = modification.diff(None);
         for replacement in modification.replacements {
-            let search = replacement.searched();
             self.log(
                 Verbosity::Low,
                 &format!(
                     "\treplacing `{}` ({}) with `{}` ({})",
-                    replacement.search_pattern.to_string().color(search_color),
-                    search.color(search_color).dimmed(),
+                    replacement.search_pattern.color(search_color),
+                    replacement.search.color(search_color).dimmed(),
                     replacement.replace_pattern.color(replace_color),
                     replacement.replace.color(replace_color).dimmed(),
                 ),

@@ -27,8 +27,7 @@ pub use global::{GlobalConfig, GlobalConfigFinalized};
 pub use regex::{Regex, RegexTemplate};
 pub use version::{VersionComponentConfigs, VersionComponentSpec};
 
-use crate::files::{IoError, ReplaceVersionError, Replacement};
-use std::collections::HashMap;
+use crate::files::IoError;
 use std::path::{Path, PathBuf};
 
 /// Errors that can occur while reading or parsing configuration files.
@@ -196,45 +195,6 @@ pub struct FinalizedConfig {
     pub files: Vec<(InputFile, file::FinalizedFileConfig)>,
     /// Version component specifications.
     pub components: version::VersionComponentConfigs,
-}
-
-impl FinalizedConfig {
-    /// Apply the global search and replace to `text`, the part of the config file around the
-    /// `current_version` that is `value` at the moment.
-    ///
-    /// Returns the new text and the replacement that led to it, or `None` if `text` stays.
-    /// That is so if the config is one of the configured files, and its own entry has already
-    /// replaced the version.
-    /// If the search does not match, a warning says that the config keeps the old version.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ReplaceVersionError`] if the search or replace template cannot be rendered.
-    pub(crate) fn replace_current_version<K, V>(
-        &self,
-        value: &str,
-        text: &str,
-        ctx: &HashMap<K, V>,
-    ) -> Result<Option<(String, Replacement)>, ReplaceVersionError>
-    where
-        K: std::borrow::Borrow<str> + std::hash::Hash + Eq,
-        V: AsRef<str>,
-    {
-        let new_version = ctx.get("new_version");
-        if new_version.is_some_and(|new_version| new_version.as_ref() == value) {
-            return Ok(None);
-        }
-        let replacement = Replacement::render(&self.global.search, &self.global.replace, ctx)?;
-        let updated = replacement.apply(text);
-        if updated.is_none() {
-            tracing::warn!(
-                "current_version stays {value:?} in the config file, because the search {:?} does \
-                 not match it",
-                replacement.searched(),
-            );
-        }
-        Ok(updated.map(|updated| (updated, replacement)))
-    }
 }
 
 impl Default for Config {

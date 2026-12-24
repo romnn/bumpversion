@@ -511,6 +511,7 @@ where
                 &configured_files,
                 &current_version,
                 &new_version,
+                &new_version_serialized,
                 &ctx_with_new_version,
             )
             .await?;
@@ -760,6 +761,7 @@ where
         configured_files: &FileMap,
         current_version: &version::Version,
         new_version: &version::Version,
+        new_version_serialized: &str,
         ctx: &HashMap<String, String>,
     ) -> Result<files::Modifications, files::ReplaceVersionError> {
         let missing = |path: &Path| files::ReplaceVersionError::Missing {
@@ -793,10 +795,10 @@ where
             let modification = modification.ok_or_else(|| missing(path))?;
             match config_file.format {
                 config::ConfigFormat::SetupCfg | config::ConfigFormat::BumpversionCfg => {
-                    config::ini::replace_version(modification, &self.config, ctx)?;
+                    config::ini::replace_version(modification, new_version_serialized)?;
                 }
                 config::ConfigFormat::Toml => {
-                    config::toml::replace_version(modification, &self.config, ctx)?;
+                    config::toml::replace_version(modification, new_version_serialized)?;
                 }
                 // bumpversion does not write this format yet.
                 config::ConfigFormat::CargoToml => {}

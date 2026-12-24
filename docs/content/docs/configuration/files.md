@@ -50,10 +50,8 @@ replace  = '"version": "{new_version}"'
 Now only the manifest's own `version` key matches. `search` and `replace` are per-file overrides of
 the global keys.
 
-The global `search` and `replace` also update the config's own `current_version`. In a TOML config
-they are applied to its value, and in an INI config to the line that holds it, without the line
-ending. If the global `search` does not match there, the config keeps the old version and the bump
-prints a warning, so narrow the match in the entries rather than globally.
+The global `search` and `replace` do not affect the config's own `current_version`, which always
+becomes the new version.
 
 In a Rust crate, an external dependency can have the same version as the crate itself, and a bare
 `{current_version}` would change it too. A multi-line search takes the package name as context:

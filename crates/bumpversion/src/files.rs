@@ -66,7 +66,6 @@ pub enum ReplaceVersionError {
 /// Apply `changes` to the pending content of a file, on top of the changes already made to it.
 ///
 /// `ctx` holds the current version as the config spells it.
-/// A file can hold that spelling or the one that the change serializes, which is searched first.
 ///
 /// # Errors
 ///
@@ -93,38 +92,47 @@ where
         );
 
         // Every change may serialize versions differently.
-        let current_version_serialized =
-            current_version.serialize(&change.serialize_version_patterns, ctx)?;
-        let new_version_serialized =
-            new_version.serialize(&change.serialize_version_patterns, ctx)?;
+        let as_serialized = current_version.serialize(&change.serialize_version_patterns, ctx)?;
+        let new_version = new_version.serialize(&change.serialize_version_patterns, ctx)?;
 
         let mut ctx: HashMap<&str, &str> =
             ctx.iter().map(|(k, v)| (k.borrow(), v.as_ref())).collect();
-        ctx.insert("new_version", &new_version_serialized);
-        let as_configured = ctx.insert("current_version", &current_version_serialized);
+        ctx.insert("new_version", &new_version);
+        let as_configured = ctx.insert("current_version", &as_serialized);
 
-        let mut replacement = Replacement::render(&change.search, &change.replace, &ctx)?;
-        let mut after = replacement.apply(&modification.after);
-        if after.is_none()
-            && let Some(as_configured) = as_configured
-        {
-            // With `current_version = "1.2"`, a file can hold `1.2` although it serializes `1.2.0`.
-            ctx.insert("current_version", as_configured);
-            replacement = Replacement::render(&change.search, &change.replace, &ctx)?;
-            after = replacement.apply(&modification.after);
+        let replacement = Replacement {
+            search: change.search.as_ref().format(&ctx, true)?,
+            search_pattern: change.search.to_string(),
+            replace: PythonFormatString::parse(&change.replace)?.format(&ctx, true)?,
+            replace_pattern: change.replace.clone(),
+        };
+
+        // With `current_version = "1.2"`, a file can hold `1.2` although it serializes `1.2.0`.
+        let mut is_found = false;
+        for spelling in std::iter::once(as_serialized.as_str()).chain(as_configured) {
+            ctx.insert("current_version", spelling);
+            let search = change.search.format(&ctx, true)?;
+            is_found |= search.is_match(&modification.after);
+            let after = match change.search {
+                RegexTemplate::Regex(_) => {
+                    search.replace_all(&modification.after, &replacement.replace)
+                }
+                RegexTemplate::Escaped(_) => {
+                    let literal = regex::NoExpand(&replacement.replace);
+                    search.replace_all(&modification.after, literal)
+                }
+            };
+            if after != modification.after {
+                modification.after = after.into_owned();
+                break;
+            }
         }
 
-        match after {
-            Some(after) => modification.after = after,
-            None if change.ignore_missing_version => {
-                tracing::info!(?path, search = replacement.searched(), "version not found");
-            }
-            None => {
-                return Err(ReplaceVersionError::VersionNotFound {
-                    path: path.to_path_buf(),
-                    search: replacement.searched(),
-                });
-            }
+        if !is_found && !change.ignore_missing_version {
+            return Err(ReplaceVersionError::VersionNotFound {
+                path: path.to_path_buf(),
+                search: replacement.search,
+            });
         }
         modification.replacements.push(replacement);
     }
@@ -132,79 +140,17 @@ where
     Ok(())
 }
 
-/// A search and the text that replaces each of its matches.
+/// A search and replacement made during a bump, for the report.
 #[derive(Debug)]
 pub struct Replacement {
-    /// The search with the versions filled in.
-    search: regex::Regex,
+    /// The text or the regular expression that was searched for.
+    pub search: String,
     /// The template that the search was rendered from.
-    pub search_pattern: RegexTemplate,
-    /// The text or the regex replacement with the versions filled in.
+    pub search_pattern: String,
+    /// The text or the regex replacement that was put in place of each match.
     pub replace: String,
     /// The template that the replacement was rendered from.
     pub replace_pattern: String,
-}
-
-impl Replacement {
-    /// Fill the values of `ctx` into the templates.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ReplaceVersionError`] if a template cannot be rendered or the search is no valid
-    /// regular expression.
-    pub(crate) fn render<K, V>(
-        search_pattern: &RegexTemplate,
-        replace_pattern: &str,
-        ctx: &HashMap<K, V>,
-    ) -> Result<Self, ReplaceVersionError>
-    where
-        K: std::borrow::Borrow<str> + std::hash::Hash + Eq,
-        V: AsRef<str>,
-    {
-        Ok(Self {
-            search: search_pattern.format(ctx, true)?,
-            search_pattern: search_pattern.clone(),
-            replace: PythonFormatString::parse(replace_pattern)?.format(ctx, true)?,
-            replace_pattern: replace_pattern.to_string(),
-        })
-    }
-
-    /// Returns `text` with every match replaced, or `None` if nothing matches.
-    ///
-    /// A `$1` in the replacement refers to a capture group only if the search is a regular
-    /// expression.
-    pub(crate) fn apply(&self, text: &str) -> Option<String> {
-        if !self.search.is_match(text) {
-            return None;
-        }
-        let replaced = match self.search_pattern {
-            RegexTemplate::Regex(_) => self.search.replace_all(text, &self.replace),
-            RegexTemplate::Escaped(_) => {
-                let literal = regex::NoExpand(&self.replace);
-                self.search.replace_all(text, literal)
-            }
-        };
-        Some(replaced.into_owned())
-    }
-
-    /// The text or the regular expression that is searched for.
-    #[must_use]
-    pub fn searched(&self) -> String {
-        match self.search_pattern {
-            RegexTemplate::Regex(_) => self.search.to_string(),
-            RegexTemplate::Escaped(_) => unescape(self.search.as_str()),
-        }
-    }
-}
-
-/// Undo [`regex::escape`].
-fn unescape(pattern: &str) -> String {
-    let mut text = String::new();
-    let mut chars = pattern.chars();
-    while let Some(c) = chars.next() {
-        text.extend(if c == '\\' { chars.next() } else { Some(c) });
-    }
-    text
 }
 
 /// Represents the overall result of modifying a file.
@@ -219,6 +165,16 @@ pub struct Modification {
 }
 
 impl Modification {
+    /// Report that the `current_version` of the config file changed from `before` to `after`.
+    pub(crate) fn report_current_version(&mut self, before: String, after: &str) {
+        self.replacements.push(Replacement {
+            search: before,
+            search_pattern: "{current_version}".to_string(),
+            replace: after.to_string(),
+            replace_pattern: "{new_version}".to_string(),
+        });
+    }
+
     /// Generate a unified diff between original and modified content.
     ///
     /// If `path` is provided, include labels in the diff header.

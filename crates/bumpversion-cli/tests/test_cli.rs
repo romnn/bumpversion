@@ -462,7 +462,7 @@ fn test_tag_message_is_independent_of_tag_name() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A bump updates the `current_version` of an INI config, and says so when it cannot.
+/// A bump updates the `current_version` of an INI config, and stops when it cannot.
 #[test]
 fn test_ini_config_updates_current_version() -> eyre::Result<()> {
     // Bumps `2.1.0` in a repository with this config and a `VERSION` file.
@@ -493,25 +493,6 @@ fn test_ini_config_updates_current_version() -> eyre::Result<()> {
         assert!(!stderr.contains("WARN"), "{stderr}");
         assert_eq!(read(&temp, ".bumpversion.cfg")?, config("2.1.1"));
     }
-
-    // A global search that does not match the line of `current_version` leaves it, with a warning.
-    let config = indoc! {"
-        [bumpversion]
-        current_version = 2.1.0
-        search = version {current_version}
-
-        [bumpversion:file:VERSION]
-        search = {current_version}
-    "};
-    let (output, temp) = bump(config)?;
-    assert!(output.status.success());
-    let stderr = String::from_utf8(output.stderr)?;
-    assert!(
-        stderr.contains(r#"current_version stays "2.1.0""#),
-        "{stderr}"
-    );
-    assert_eq!(read(&temp, ".bumpversion.cfg")?, config);
-    assert_eq!(read(&temp, "VERSION")?, "2.1.1");
 
     // A file entry that breaks the syntax of the config stops the bump before it writes a file.
     let config = indoc! {"
@@ -2505,6 +2486,50 @@ fn test_config_that_is_its_own_version_file_is_bumped_once() -> eyre::Result<()>
         let stderr = String::from_utf8_lossy(&bump.get_output().stderr);
         assert!(!stderr.contains("WARN"), "{stderr}");
         assert_eq!(fs::read_to_string(dir.join(name))?, after);
+    }
+    Ok(())
+}
+
+/// The global `search` and `replace` are for the version files.
+/// The config's own `current_version` becomes the new version whatever they say.
+#[test]
+fn test_global_search_does_not_apply_to_the_config() -> eyre::Result<()> {
+    let toml = |version: &str| {
+        formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "{version}"
+            search = "version: {{current_version}}"
+            replace = "version: {{new_version}}"
+
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#}
+    };
+    let ini = |version: &str| {
+        formatdoc! {"
+            [bumpversion]
+            current_version = {version}
+            search = version: {{current_version}}
+            replace = version: {{new_version}}
+
+            [bumpversion:file:VERSION]
+        "}
+    };
+    for (name, before, after) in [
+        (".bumpversion.toml", toml("1.2.3"), toml("1.2.4")),
+        (".bumpversion.cfg", ini("1.2.3"), ini("1.2.4")),
+    ] {
+        let temp = repo_with(name, &before)?;
+        let dir = temp.path();
+        fs::write(dir.join("VERSION"), "version: 1.2.3\n")?;
+
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["patch", "--allow-dirty"])
+            .assert()
+            .success();
+        assert_eq!(fs::read_to_string(dir.join(name))?, after);
+        assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "version: 1.2.4\n");
     }
     Ok(())
 }

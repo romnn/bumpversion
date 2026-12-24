@@ -1,37 +1,31 @@
-use crate::files;
-use std::collections::HashMap;
-use toml_edit::{DocumentMut, Formatted, Value};
+use crate::files::{Modification, ReplaceVersionError};
+use toml_edit::{DocumentMut, Formatted, Item, Value};
 
-/// Update the `current_version` key in the pending content of the configuration file.
-///
-/// The global search sees only the value.
-pub(crate) fn replace_version<K, V>(
-    modification: &mut files::Modification,
-    config: &super::FinalizedConfig,
-    ctx: &HashMap<K, V>,
-) -> Result<(), files::ReplaceVersionError>
-where
-    K: std::borrow::Borrow<str> + std::hash::Hash + Eq + std::fmt::Debug,
-    V: AsRef<str> + std::fmt::Debug,
-{
+/// Set `current_version` to `new_version` in the pending content of the configuration file.
+pub(crate) fn replace_version(
+    modification: &mut Modification,
+    new_version: &str,
+) -> Result<(), ReplaceVersionError> {
     let mut document = modification.after.parse::<DocumentMut>()?;
     let value = ["tool", "bumpversion", "current_version"]
         .iter()
         .try_fold(document.as_item_mut(), |item, key| item.get_mut(key))
-        .and_then(toml_edit::Item::as_value_mut);
+        .and_then(Item::as_value_mut);
     let Some(Value::String(value)) = value else {
         tracing::info!("the config file sets no current_version");
         return Ok(());
     };
-    let text = value.value();
-    let Some((updated, replacement)) = config.replace_current_version(text, text, ctx)? else {
+
+    // A change to the config as one of the configured files can have set it already.
+    if value.value() == new_version {
         return Ok(());
-    };
+    }
+
     let decor = value.decor().clone();
-    *value = Formatted::new(updated);
+    let before = std::mem::replace(value, Formatted::new(new_version.to_string())).into_value();
     *value.decor_mut() = decor;
     modification.after = document.to_string();
-    modification.replacements.push(replacement);
+    modification.report_current_version(before, new_version);
     Ok(())
 }
 
