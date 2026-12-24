@@ -2590,3 +2590,43 @@ fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
     }
     Ok(())
 }
+
+/// An INI config is read as Python's configparser reads it, and nothing but the value is printed.
+#[test]
+fn test_ini_config_is_read_like_configparser() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.cfg",
+        &formatdoc! {"
+            [bumpversion]
+            current_version ={no_break_space}1.2.3
+            commit = True
+            message = Release {{new_version}}
+
+              [skip ci]
+
+            [bumpversion:file:VERSION]
+        ", no_break_space = '\u{a0}'},
+    )?;
+    let dir = temp.path();
+    fs::write(dir.join("VERSION"), "1.2.3\n")?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["show", "current_version"])
+        .assert()
+        .success()
+        .stdout("1.2.3\n");
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+    assert_eq!(git_stdout(dir, &["show", "HEAD:VERSION"])?, "1.2.4");
+    assert_eq!(
+        git_stdout(dir, &["log", "-1", "--format=%s|%b"])?,
+        "Release 1.2.4|[skip ci]"
+    );
+    Ok(())
+}

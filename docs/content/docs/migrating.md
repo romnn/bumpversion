@@ -45,9 +45,5 @@ The bump-my-version commands carry over like this:
 | `tag_name` with placeholders other than `{new_version}` | Every command fails, `show` included. See [Messages and tag names]({{< ref "/docs/configuration/vcs.md#messages-and-tag-names" >}}). |
 | Settings in `Cargo.toml` | Not read. Use `.bumpversion.toml`, as [Rust projects]({{< ref "/docs/rust.md" >}}) shows. |
 
-An INI config, `setup.cfg` or `.bumpversion.cfg`, also makes the reader print lines that start with
-`=>` to stdout, before the output of `bumpversion show`. [Inspecting values]({{< ref "/docs/commands/show.md#show" >}})
-shows how a script keeps only the value.
-
 A bump prints no report unless you pass `-v`; see
 [Verbosity]({{< ref "/docs/commands/cli-reference.md#verbosity" >}}).

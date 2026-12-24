@@ -18,3 +18,5 @@
 - **A hook with an apostrophe in a comment runs.** It used to be refused as an unclosed quote.
 - **A `commit_args` with an unclosed quote is an error.** It used to be ignored.
 - **When an absolute `filename` is a symlink, the file it leads to is part of the release commit.** Only the link was staged, so the commit left the change out.
+- **Reading an INI config prints nothing to stdout.** `VERSION=$(bumpversion show current_version)` used to capture lines such as `=> section: bumpversion` as well.
+- **An INI config is read like Python's `configparser` reads it.** A non-breaking space before a value used to crash every command, and an indented `[skip ci]` in a multi-line `message` was taken for a section.

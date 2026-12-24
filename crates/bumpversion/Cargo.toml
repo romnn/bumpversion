@@ -55,7 +55,7 @@ regex = "^1.11"
 
 # parse config files
 serde = { version = "1", features = ["derive"] }
-serde-ini-spanned = "0"
+serde-ini-spanned = "0.1"
 toml-span = { version = "0", features = ["reporting", "serde"] }
 toml_edit = "0"
 indexmap = { version = "2", features = ["serde"] }

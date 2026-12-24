@@ -139,11 +139,6 @@ The differences from TOML:
 - The literal value `None` means unset.
 - `glob_exclude` is not supported in INI. Use TOML for that.
 
-> [!WARNING]
-> The INI reader currently prints lines that start with `=>` to stdout while it reads the file,
-> including for `show`. A script that captures the output of `bumpversion show` in a `setup.cfg` or
-> `.bumpversion.cfg` project captures those lines too. TOML projects are not affected.
-
 ## Existing bump-my-version and bump2version projects
 
 The TOML and INI layouts are the ones bump-my-version and bump2version use, so an existing config file
