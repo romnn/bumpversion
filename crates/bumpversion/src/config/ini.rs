@@ -675,7 +675,7 @@ const GLOBAL_SECTION: &str = "bumpversion";
 /// Rewrites `current_version` in the `[bumpversion]` section of an INI document.
 ///
 /// The parser finds the value, so the reader and the writer agree on which one it is.
-/// Only the text from the start of its line to its end is searched, which keeps comments, spacing
+/// Only its line is searched, with the line ending and any blank lines below, which keeps comments
 /// and the same version elsewhere in the file as they are.
 ///
 /// Returns `None` when there is nothing to rewrite.
@@ -688,7 +688,8 @@ fn replace_current_version(
     let config = ini::from_str(before, Options::default(), 0, &mut vec![])?;
     let value = config
         .section_names()
-        .find(|name| name.as_ref().trim() == GLOBAL_SECTION)
+        .filter(|name| name.as_ref().trim() == GLOBAL_SECTION)
+        .last()
         .and_then(|name| config.get(name.as_ref(), "current_version"));
     let Some(value) = value else {
         return Ok(None);
@@ -696,7 +697,9 @@ fn replace_current_version(
 
     let text_before = before.get(..value.span.start).unwrap_or_default();
     let line_start = text_before.rfind(['\n', '\r']).map_or(0, |end| end + 1);
-    let range = line_start..value.span.end;
+    let text_after = before.get(value.span.end..).unwrap_or_default();
+    let line_end = before.len() - text_after.trim_start().len();
+    let range = line_start..line_end;
     let line = before.get(range.clone()).unwrap_or_default();
 
     let updated = search.replace(line, replacement);
@@ -1243,6 +1246,26 @@ mod tests {
             components: [].into_iter().collect(),
         };
         similar_asserts::assert_eq!(config, Some(expected));
+        Ok(())
+    }
+
+    /// A search can cover the whole line, and the last of several global sections counts, as when the
+    /// config is read.
+    #[test]
+    fn current_version_is_replaced_in_its_line() -> eyre::Result<()> {
+        let ini = |version: &str| {
+            indoc::formatdoc! {"
+                [bumpversion ]
+                current_version = 1.0.0
+                [bumpversion]
+                current_version = {version}
+                # 1.2.3 is the first release
+            "}
+        };
+        let search = regex::Regex::new(r"^current_version = 1\.2\.3(?P<end>\r?\n)")?;
+        let after =
+            super::replace_current_version(&ini("1.2.3"), &search, "current_version = 1.2.4$end")?;
+        similar_asserts::assert_eq!(after, Some(ini("1.2.4")));
         Ok(())
     }
 }
