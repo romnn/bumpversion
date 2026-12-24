@@ -588,6 +588,14 @@ pub(crate) fn parse_file_config<'de>(
         .get("ignore_missing_version")
         .map(as_bool)
         .transpose()?;
+    let include_bumps = table
+        .get("include_bumps")
+        .map(as_string_array)
+        .transpose()?;
+    let exclude_bumps = table
+        .get("exclude_bumps")
+        .map(as_string_array)
+        .transpose()?;
 
     Ok(FileConfig {
         parse_version_pattern,
@@ -596,6 +604,8 @@ pub(crate) fn parse_file_config<'de>(
         replace,
         ignore_missing_file,
         ignore_missing_version,
+        include_bumps,
+        exclude_bumps,
     })
 }
 
@@ -704,7 +714,7 @@ impl Config {
 pub mod tests {
     use crate::{
         config::{
-            self, Config, InputFile, change::FileChange, file::FileConfig, global::GlobalConfig,
+            self, Config, FinalizedFileConfig, InputFile, file::FileConfig, global::GlobalConfig,
             regex::RegexTemplate, version::VersionComponentSpec,
         },
         diagnostics::{BufferedPrinter, ToDiagnostics},
@@ -1921,21 +1931,14 @@ pub mod tests {
         ] {
             std::fs::write(root.join(file), "")?;
         }
-        let file_map =
-            crate::files::resolve_files_from_config(&mut config, &component_configs, &root)?;
-        let include_bumps = vec![
-            "major".to_string(),
-            "minor".to_string(),
-            "patch".to_string(),
-            "dev".to_string(),
-        ];
+        let file_map = crate::files::resolve_files_from_config(&mut config, &root)?;
 
         sim_assert_eq!(
             file_map.into_iter().collect::<Vec<_>>(),
             vec![
                 (
                     root.join("bumpversion/__init__.py"),
-                    vec![FileChange {
+                    vec![FinalizedFileConfig {
                         parse_version_pattern: parse_regex.clone(),
                         serialize_version_patterns: serialize.clone(),
                         search: RegexTemplate::Escaped(
@@ -1946,14 +1949,14 @@ pub mod tests {
                         replace: "{new_version}".to_string(),
                         ignore_missing_version: false,
                         ignore_missing_file: false,
-                        include_bumps: Some(include_bumps.clone()),
-                        exclude_bumps: None,
+                        include_bumps: None,
+                        exclude_bumps: vec![],
                     }]
                 ),
                 (
                     root.join("CHANGELOG.md"),
                     vec![
-                        FileChange {
+                        FinalizedFileConfig {
                             parse_version_pattern: parse_regex.clone(),
                             serialize_version_patterns: serialize.clone(),
                             search: RegexTemplate::Escaped(
@@ -1964,10 +1967,10 @@ pub mod tests {
                             replace: "{new_version}".to_string(),
                             ignore_missing_version: false,
                             ignore_missing_file: false,
-                            include_bumps: Some(include_bumps.clone()),
-                            exclude_bumps: None,
+                            include_bumps: None,
+                            exclude_bumps: vec![],
                         },
-                        FileChange {
+                        FinalizedFileConfig {
                             parse_version_pattern: parse_regex.clone(),
                             serialize_version_patterns: serialize.clone(),
                             search: RegexTemplate::Escaped(
@@ -1981,14 +1984,14 @@ pub mod tests {
                             replace: "{current_version}...{new_version}".to_string(),
                             ignore_missing_version: false,
                             ignore_missing_file: false,
-                            include_bumps: Some(include_bumps.clone()),
-                            exclude_bumps: None,
+                            include_bumps: None,
+                            exclude_bumps: vec![],
                         },
                     ],
                 ),
                 (
                     root.join("action.yml"),
-                    vec![FileChange {
+                    vec![FinalizedFileConfig {
                         parse_version_pattern: parse_regex.clone(),
                         serialize_version_patterns: serialize.clone(),
                         search: RegexTemplate::Escaped(
@@ -2002,14 +2005,14 @@ pub mod tests {
                         replace: "bump-my-version=={new_version}".to_string(),
                         ignore_missing_version: false,
                         ignore_missing_file: false,
-                        include_bumps: Some(include_bumps.clone()),
-                        exclude_bumps: None,
+                        include_bumps: None,
+                        exclude_bumps: vec![],
                     },],
                 ),
                 (
                     root.join("Dockerfile"),
                     vec![
-                        FileChange {
+                        FinalizedFileConfig {
                             parse_version_pattern: parse_regex.clone(),
                             serialize_version_patterns: serialize.clone(),
                             search: RegexTemplate::Regex(
@@ -2022,10 +2025,10 @@ pub mod tests {
                             replace: r"created={utcnow:%Y-%m-%dT%H:%M:%SZ}".to_string(),
                             ignore_missing_version: false,
                             ignore_missing_file: false,
-                            include_bumps: Some(include_bumps.clone()),
-                            exclude_bumps: None,
+                            include_bumps: None,
+                            exclude_bumps: vec![],
                         },
-                        FileChange {
+                        FinalizedFileConfig {
                             parse_version_pattern: parse_regex.clone(),
                             serialize_version_patterns: serialize.clone(),
                             search: RegexTemplate::Escaped(
@@ -2036,8 +2039,8 @@ pub mod tests {
                             replace: "{new_version}".to_string(),
                             ignore_missing_version: false,
                             ignore_missing_file: false,
-                            include_bumps: Some(include_bumps.clone()),
-                            exclude_bumps: None,
+                            include_bumps: None,
+                            exclude_bumps: vec![],
                         },
                     ]
                 ),

@@ -19,6 +19,10 @@ pub struct FileConfig {
     pub ignore_missing_file: Option<bool>,
     /// Ignore any missing version when searching and replacing version
     pub ignore_missing_version: Option<bool>,
+    /// The version components whose bumps change the file, which are all of them by default.
+    pub include_bumps: Option<Vec<String>>,
+    /// The version components whose bumps leave the file as it is.
+    pub exclude_bumps: Option<Vec<String>>,
 }
 
 /// Per-file configuration options with defaults applied.
@@ -36,6 +40,20 @@ pub struct FinalizedFileConfig {
     pub ignore_missing_file: bool,
     /// Ignore any missing version when searching and replacing version
     pub ignore_missing_version: bool,
+    /// The version components whose bumps change the file, or `None` for all of them.
+    pub include_bumps: Option<Vec<String>>,
+    /// The version components whose bumps leave the file as it is, even if they are included.
+    pub exclude_bumps: Vec<String>,
+}
+
+impl FinalizedFileConfig {
+    /// Whether a bump of `component` changes the file.
+    #[must_use]
+    pub fn applies_to(&self, component: &str) -> bool {
+        let names_component = |bumps: &Vec<String>| bumps.iter().any(|bump| bump == component);
+        self.include_bumps.as_ref().is_none_or(names_component)
+            && !names_component(&self.exclude_bumps)
+    }
 }
 
 impl FileConfig {
@@ -49,6 +67,8 @@ impl FileConfig {
             replace: None,
             ignore_missing_file: None,
             ignore_missing_version: None,
+            include_bumps: None,
+            exclude_bumps: None,
         }
     }
 }
@@ -88,6 +108,8 @@ impl Default for FinalizedFileConfig {
             replace: "{new_version}".to_string(),
             ignore_missing_version: false,
             ignore_missing_file: false,
+            include_bumps: None,
+            exclude_bumps: vec![],
         }
     }
 }
@@ -102,6 +124,8 @@ impl Default for FileConfig {
             replace: Some(default.replace),
             ignore_missing_version: Some(default.ignore_missing_version),
             ignore_missing_file: Some(default.ignore_missing_file),
+            include_bumps: default.include_bumps,
+            exclude_bumps: Some(default.exclude_bumps),
         }
     }
 }
@@ -128,6 +152,8 @@ impl FileConfig {
             ignore_missing_file: self
                 .ignore_missing_file
                 .unwrap_or(default.ignore_missing_file),
+            include_bumps: self.include_bumps,
+            exclude_bumps: self.exclude_bumps.unwrap_or(default.exclude_bumps),
         }
     }
 }

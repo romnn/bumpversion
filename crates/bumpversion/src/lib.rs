@@ -37,7 +37,6 @@
 //! // build resolved file map
 //! let file_map = bumpversion::files::resolve_files_from_config(
 //!   &mut config,
-//!   &components,
 //!   repo.path(),
 //! )?;
 //!
@@ -477,10 +476,10 @@ where
 
         // filter the files that are not valid for this bump
         if let Bump::Component(version_component_to_bump) = bump {
-            for changes in configured_files.values_mut() {
-                changes.retain(|change| change.will_bump_component(version_component_to_bump));
-                changes.retain(|change| !change.will_not_bump_component(version_component_to_bump));
-            }
+            configured_files.retain(|_, changes| {
+                changes.retain(|change| change.applies_to(version_component_to_bump));
+                !changes.is_empty()
+            });
         }
 
         let ctx_with_new_version: HashMap<String, String> = context::get_context(

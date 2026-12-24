@@ -81,6 +81,8 @@ These go in a `[[tool.bumpversion.files]]` entry. Exactly one of `filename` and 
 | `filename` | string | A path, relative to the directory `bumpversion` runs in or `--dir` names. |
 | `glob` | string | A glob pattern. Wildcards match regardless of case. |
 | `glob_exclude` | string or list | Paths to drop from a glob's matches. TOML only. |
+| `include_bumps` | string or list | The components whose bumps change the file. The default is all of them. |
+| `exclude_bumps` | string or list | The components whose bumps leave the file as it is, even if `include_bumps` names them. |
 | `parse` | regex | Overrides the global value for this file. |
 | `serialize` | string or list | Overrides the global value for this file. |
 | `search` | template | Overrides the global value for this file. |

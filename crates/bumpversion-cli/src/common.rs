@@ -157,8 +157,7 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
     };
 
     // build resolved file map
-    let file_map =
-        bumpversion::files::resolve_files_from_config(&mut config, &components, repo.path())?;
+    let file_map = bumpversion::files::resolve_files_from_config(&mut config, repo.path())?;
 
     if options.no_configured_files == Some(true) {
         config.global.excluded_paths = Some(file_map.keys().cloned().collect());

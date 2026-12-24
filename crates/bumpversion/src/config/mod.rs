@@ -2,8 +2,6 @@
 //!
 //! Provides support for reading bumpversion configuration from various file formats (TOML, INI),
 //! applying defaults, and finalizing settings for version bump operations.
-/// Configuration change-set types.
-pub mod change;
 /// Default values and helpers.
 pub mod defaults;
 /// File configuration sections.
@@ -21,7 +19,6 @@ pub mod toml;
 /// Version component specifications.
 pub mod version;
 
-pub use change::FileChange;
 pub use file::{FileConfig, FinalizedFileConfig};
 pub use global::{GlobalConfig, GlobalConfigFinalized};
 pub use regex::{Regex, RegexTemplate};
