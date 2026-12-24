@@ -36,7 +36,7 @@ A typing mistake is a wrong, missing or extra character, or two neighboring char
   Anything else is misspelled, also with an empty last part or with more than three parts.
   Any other section belongs to another tool and is skipped.
 
-**`current_version` in the config always becomes the new version**, whatever the global `search` and `replace` say.
+**A `current_version` that the config sets always becomes the new version**, whatever the global `search` and `replace` say.
 It is the version of the next bump and has to be the one that this bump tagged.
 
 A file that holds only sections of other tools is no bumpversion configuration, so the search goes on to the next file.
@@ -57,7 +57,7 @@ These alternatives lost:
 ## Consequences
 
 Switching from the Python tool needs no configuration change, unless the configuration has a typing mistake.
-A key with two mistakes only gets a warning.
+A key that is two mistakes away from every known one only gets a warning.
 A section with two mistakes in the word, with a wrong separator as in `[bumpversion.file:VERSION]`, or under another name altogether still goes unnoticed in `setup.cfg`, and gets a warning in any other INI file.
 Another tool's section cannot be called `bumpversion` or a word one character from it, such as `[bump2version]`.
 A `current_version` with a decoration that `serialize` does not write, such as `v1.2.3`, loses it with the first bump.

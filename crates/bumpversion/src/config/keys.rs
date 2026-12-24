@@ -50,7 +50,9 @@ impl KnownKeys {
                 continue;
             }
             let normalized = key.to_lowercase().replace('-', "_");
-            if let Some(expected) = self.0.iter().find(|known| is_typo_of(&normalized, known)) {
+            let distance = |known: &&&str| strsim::osa_distance(&normalized, known);
+            let closest = self.0.iter().min_by_key(distance);
+            if let Some(expected) = closest.filter(|known| is_typo_of(&normalized, known)) {
                 return Err(MisspelledKey {
                     key: key.to_string(),
                     expected,
