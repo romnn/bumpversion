@@ -136,6 +136,8 @@ The differences from TOML:
   `[bumpversion:part:<name>]`.
 - A label can follow `file`, `glob` or `part`, as in `[bumpversion:file (heading):CHANGELOG.md]`, so
   that two sections can name the same file.
+- Every section inherits the options under `[DEFAULT]` that it does not set itself. Options before
+  the first section header count as defaults too, although bump-my-version rejects such a file.
 - A misspelled section, such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`, is an
   error. A section counts as one if the part before the first colon is `bumpversion`, in any case
   and with up to one typing mistake, but the name is none of the four above. The sections of other

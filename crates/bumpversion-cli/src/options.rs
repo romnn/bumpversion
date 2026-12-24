@@ -558,7 +558,7 @@ pub fn global_cli_config(options: &Options) -> Result<bumpversion::config::Globa
     let parse_version_pattern = options
         .parse_version_pattern
         .as_deref()
-        .map(bumpversion::config::Regex::try_from)
+        .map(str::parse::<bumpversion::config::Regex>)
         .transpose()
         .map_err(Error::ParsePattern)?;
 
