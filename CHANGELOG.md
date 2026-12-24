@@ -24,3 +24,4 @@
 - **A bump rewrites the `current_version` of an INI config where it reads it.** With a key in upper case, a line ending in a carriage return alone or a second `[bumpversion]` section, the config used to stay at the old version or another line changed.
 - **A bump warns when the global `search` does not match the `current_version` line of an INI config, which then keeps the old version.** It used to say nothing.
 - **Breaking: The global `search` sees the `current_version` line of an INI config without its line ending.** A regular expression that matched the line ending there has to end in `$` instead, and its `replace` must not add the line ending back.
+- **Breaking: A misspelled bumpversion section in an INI config stops the bump.** With one such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`, the release could go ahead without that file.

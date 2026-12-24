@@ -2671,3 +2671,109 @@ fn test_ini_config_is_read_and_rewritten_alike() -> eyre::Result<()> {
     );
     Ok(())
 }
+
+/// A misspelled section stops a bump and a read-only command before anything changes, and the error
+/// points at the section.
+#[test]
+fn test_misspelled_ini_section_stops_the_bump() -> eyre::Result<()> {
+    for (config_file, section) in [
+        (".bumpversion.cfg", "bumpversion:path:OTHER"),
+        ("setup.cfg", "bumpverison:file:OTHER"),
+        ("release.ini", "bumpversion:OTHER"),
+    ] {
+        let temp = ini_repo(config_file, section)?;
+        let dir = temp.path();
+        let head = git_stdout(dir, &["rev-parse", "HEAD"])?;
+
+        for command in [&["patch"][..], &["show", "current_version"]] {
+            Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+                .current_dir(dir)
+                .args(["--color", "never", "--config-file", config_file])
+                .args(command)
+                .assert()
+                .code(1)
+                .stderr(predicate::str::contains(format!("{config_file}:8:2")))
+                .stderr(predicate::str::contains(format!(
+                    "unknown config section `{section}`"
+                )));
+        }
+        assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+        assert_eq!(git_stdout(dir, &["rev-parse", "HEAD"])?, head);
+        assert_eq!(git_stdout(dir, &["tag"])?, "");
+    }
+    Ok(())
+}
+
+/// The sections of other tools do not stop the bump, and a labeled section of bumpversion takes
+/// effect.
+#[test]
+fn test_other_ini_sections_do_not_stop_the_bump() -> eyre::Result<()> {
+    for (config_file, section, other) in [
+        (
+            ".bumpversion.cfg",
+            "bumpversion:file (label):OTHER",
+            "1.2.4",
+        ),
+        (".bumpversion.cfg", "tool:pytest", "1.2.3"),
+        ("setup.cfg", "tox:files:lint", "1.2.3"),
+    ] {
+        let temp = ini_repo(config_file, section)?;
+        let dir = temp.path();
+
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .arg("patch")
+            .assert()
+            .success();
+        assert_eq!(git_stdout(dir, &["show", "v1.2.4:VERSION"])?, "1.2.4");
+        assert_eq!(git_stdout(dir, &["show", "v1.2.4:OTHER"])?, other);
+    }
+    Ok(())
+}
+
+/// An INI file that holds only sections of other tools is no config, so the next file is read.
+#[test]
+fn test_ini_file_of_other_tools_is_no_config() -> eyre::Result<()> {
+    let temp = ini_repo("setup.cfg", "tool:pytest")?;
+    let dir = temp.path();
+    fs::write(
+        dir.join(".bumpversion.cfg"),
+        indoc! {"
+            [tool:pytest]
+            testpaths = tests
+
+            [bumpversion-release]
+            deps = twine
+        "},
+    )?;
+    git_commit_all(dir)?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+    assert_eq!(git_stdout(dir, &["show", "v1.2.4:VERSION"])?, "1.2.4");
+    Ok(())
+}
+
+/// A repository at `1.2.3` that releases `VERSION`, with `section` in its INI config as well.
+fn ini_repo(config_file: &str, section: &str) -> eyre::Result<tempfile::TempDir> {
+    let temp = repo_with(
+        config_file,
+        &formatdoc! {"
+            [bumpversion]
+            current_version = 1.2.3
+            commit = True
+            tag = True
+
+            [bumpversion:file:VERSION]
+
+            [{section}]
+        "},
+    )?;
+    fs::write(temp.path().join("VERSION"), "1.2.3\n")?;
+    fs::write(temp.path().join("OTHER"), "1.2.3\n")?;
+    git_commit_all(temp.path())?;
+    Ok(temp)
+}

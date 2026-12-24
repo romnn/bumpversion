@@ -53,6 +53,9 @@ winnow = "1.0.4"
 # regex
 regex = "^1.11"
 
+# recognize a misspelled section name; clap already depends on it for its suggestions
+strsim = "0"
+
 # parse config files
 serde = { version = "1", features = ["derive"] }
 serde-ini-spanned = "0.1"

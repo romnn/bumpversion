@@ -21,8 +21,8 @@ across files. Two kinds of file change the search:
 
 - **A file that does not parse** stops the search with its error, even when a file after it is
   valid.
-- **A `pyproject.toml` with no `[tool.bumpversion]` table**, or with an empty one, is skipped, and
-  the search goes on.
+- **A `pyproject.toml` with no `[tool.bumpversion]` table**, or with an empty one, and an INI file
+  that holds only sections of other tools are skipped, and the search goes on.
 
 If no file has a usable section, the run fails with `no bumpversion configuration found in <dir>`.
 
@@ -134,6 +134,12 @@ The differences from TOML:
 - Each file entry is its own section, named `[bumpversion:file:<path>]`.
 - A glob entry is `[bumpversion:glob:<pattern>]`, and a component entry is
   `[bumpversion:part:<name>]`.
+- A label can follow `file`, `glob` or `part`, as in `[bumpversion:file (heading):CHANGELOG.md]`, so
+  that two sections can name the same file.
+- A misspelled section, such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`, is an
+  error. A section counts as one if the part before the first colon is `bumpversion`, in any case
+  and with up to one typing mistake, but the name is none of the four above. The sections of other
+  tools are skipped.
 - Values are not quoted. Booleans accept `True` and `False` as well as `true` and `false`.
 - A list is written one item per line, indented, or comma-separated on one line.
 - A line that is indented farther than the option above it continues the value, also when it is in
