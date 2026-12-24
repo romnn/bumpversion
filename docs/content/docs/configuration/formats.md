@@ -136,8 +136,8 @@ The differences from TOML:
   `[bumpversion:part:<name>]`.
 - Values are not quoted. Booleans accept `True` and `False` as well as `true` and `false`.
 - A list is written one item per line, indented, or comma-separated on one line.
-- An indented line continues the value above it, also when it is in brackets, such as `[skip ci]` in a
-  `message`. Section headers are therefore not indented.
+- A line that is indented farther than the option above it continues the value, also when it is in
+  brackets, such as `[skip ci]` in a `message`. Section headers belong at the start of the line.
 - The literal value `None` means unset.
 - `glob_exclude` is not supported in INI. Use TOML for that.
 

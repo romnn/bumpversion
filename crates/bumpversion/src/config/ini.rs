@@ -690,9 +690,9 @@ impl config::Config {
 
 /// Updates `current_version` in the pending content of an INI configuration file.
 ///
-/// The content is read like the configuration, and the global search sees only the option that
-/// `current_version` is read from: the text from the start of its line to the end of its value.
-/// The line ending stays, and so does every other line, such as one with the same version.
+/// The content is read like the configuration, and the global search sees only the line that
+/// `current_version` is read from, without its line ending.
+/// Every other line stays, such as one with the same version.
 ///
 /// Crate-internal, matching [`super::toml::replace_version`]: both are driven by
 /// the bump itself rather than called directly.
@@ -726,19 +726,21 @@ where
         return Ok(());
     };
 
+    // The line on which the value starts, without its ending
     let outside_of_text = || files::ReplaceVersionError::IniSpan {
         span: value_span.clone(),
     };
-    let value = text.get(value_span.clone()).ok_or_else(outside_of_text)?;
+    let line_ending = ['\n', '\r'];
     let before_value = text.get(..value_span.start).ok_or_else(outside_of_text)?;
-    // The name of an option and the start of its value are on one line, and a line ends in `\n`,
-    // `\r\n` or `\r`.
-    let line_start = before_value.rfind(['\n', '\r']).map_or(0, |end| end + 1);
-    let option_span = line_start..value_span.end;
-    let option = text.get(option_span.clone()).ok_or_else(outside_of_text)?;
+    let from_value = text.get(value_span.start..).ok_or_else(outside_of_text)?;
+    let line_start = before_value.rfind(line_ending).map_or(0, |end| end + 1);
+    let line_length = from_value.find(line_ending).unwrap_or(from_value.len());
+    let line_span = line_start..value_span.start + line_length;
+    let line = text.get(line_span.clone()).ok_or_else(outside_of_text)?;
 
-    if !search_regex.is_match(option) {
+    if !search_regex.is_match(line) {
         // A change to the config as one of the configured files can have replaced the version.
+        let value = text.get(value_span.clone()).ok_or_else(outside_of_text)?;
         if ctx.get("new_version").map(AsRef::as_ref) != Some(value) {
             tracing::warn!(
                 "current_version stays {value:?} in the config file, because the search {} does \
@@ -749,8 +751,8 @@ where
         return Ok(());
     }
 
-    let updated = search_regex.replace(option, &replacement).into_owned();
-    modification.after.replace_range(option_span, &updated);
+    let updated = search_regex.replace(line, &replacement).into_owned();
+    modification.after.replace_range(line_span, &updated);
     modification.replacements.push(files::Replacement {
         search_pattern: search_pattern.to_string(),
         search: search_regex.as_str().to_string(),
@@ -1263,9 +1265,9 @@ mod tests {
             // The last of several global sections, which sets the option twice
             indoc::indoc! {"
                 [bumpversion]
-                current_version = 1.2.3
+                current_version = 1.0.0
                 [bumpversion ]
-                current_version = 1.2.3
+                current_version = 1.1.0
                 [metadata]
                 version = 1.2.3
                 [bumpversion ]
@@ -1290,14 +1292,15 @@ mod tests {
                 replace = current_version = {new_version}
             "}
             .replace('\n', "\r\n"),
-            // A regular expression for the whole line, and lines that end in a carriage return
-            indoc::indoc! {r"
+            // A regular expression for the whole line with the spaces at its end, and lines that end
+            // in a carriage return
+            indoc::formatdoc! {r"
                 [bumpversion]
-                  current_version =  <version>
+                  current_version =  <version>{spaces}
                 regex = True
-                search = ^(?P<key>\s*\w+ *= *){current_version}$
-                replace = ${{key}}{new_version}
-            "}
+                search = ^(?P<key>\s*\w+ *= *){{current_version}}(?P<spaces> *)$
+                replace = ${{{{key}}}}{{new_version}}${{{{spaces}}}}
+            ", spaces = "  "}
             .replace('\n', "\r"),
             // A version that the reader does not find
             indoc::indoc! {"

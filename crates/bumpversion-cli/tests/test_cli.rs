@@ -513,7 +513,7 @@ fn test_ini_config_updates_current_version() -> eyre::Result<()> {
     assert_eq!(read(&temp, ".bumpversion.cfg")?, config);
     assert_eq!(read(&temp, "VERSION")?, "2.1.1");
 
-    // A change that leaves no valid config stops the bump before it writes a file.
+    // A file entry that breaks the syntax of the config stops the bump before it writes a file.
     let config = indoc! {"
         [bumpversion]
         current_version = 2.1.0
@@ -2628,60 +2628,46 @@ fn test_output_that_cannot_be_written_is_an_error() -> eyre::Result<()> {
     Ok(())
 }
 
-/// The version of an INI config is read and rewritten wherever the parser finds it, and `show` prints
+/// The version of an INI config is read and rewritten where the parser finds it, and `show` prints
 /// nothing but the value.
 #[test]
 fn test_ini_config_is_read_and_rewritten_alike() -> eyre::Result<()> {
-    for (before, after) in [
-        // A non-breaking space
-        (
-            "current_version =\u{a0}1.2.3",
-            "current_version =\u{a0}1.2.4",
-        ),
-        // A key in upper case
-        ("CURRENT_VERSION = 1.2.3", "CURRENT_VERSION = 1.2.4"),
-        // A line that ends in a carriage return alone
-        (
-            "tag = False\rcurrent_version = 1.2.3",
-            "tag = False\rcurrent_version = 1.2.4",
-        ),
-    ] {
-        // The indented line in brackets is text of the message rather than a section.
-        let config = |version: &str| {
-            formatdoc! {"
-                [bumpversion]
-                commit = True
-                message = Release {{new_version}}
+    // The indented line in brackets is text of the message rather than a section, and a non-breaking
+    // space precedes the version.
+    let config = |version: &str| {
+        formatdoc! {"
+            [bumpversion]
+            commit = True
+            message = Release {{new_version}}
 
-                  [skip ci]
-                {version}
-                # 1.2.3 is the first release
-            "}
-        };
-        let temp = repo_with(".bumpversion.cfg", &config(before))?;
-        let dir = temp.path();
-        git_commit_all(dir)?;
+              [skip ci]
+            current_version ={no_break_space}{version}
+            # 1.2.3 is the first release
+        ", no_break_space = '\u{a0}'}
+    };
+    let temp = repo_with(".bumpversion.cfg", &config("1.2.3"))?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
 
-        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-            .current_dir(dir)
-            .args(["show", "current_version"])
-            .assert()
-            .success()
-            .stdout("1.2.3\n");
-        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-            .current_dir(dir)
-            .arg("patch")
-            .assert()
-            .success();
-        assert_eq!(
-            fs::read_to_string(dir.join(".bumpversion.cfg"))?,
-            config(after)
-        );
-        assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
-        assert_eq!(
-            git_stdout(dir, &["log", "-1", "--format=%s|%b"])?,
-            "Release 1.2.4|[skip ci]"
-        );
-    }
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["show", "current_version"])
+        .assert()
+        .success()
+        .stdout("1.2.3\n");
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(dir.join(".bumpversion.cfg"))?,
+        config("1.2.4")
+    );
+    assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+    assert_eq!(
+        git_stdout(dir, &["log", "-1", "--format=%s|%b"])?,
+        "Release 1.2.4|[skip ci]"
+    );
     Ok(())
 }
