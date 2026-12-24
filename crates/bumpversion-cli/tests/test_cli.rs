@@ -2440,7 +2440,6 @@ fn test_dollar_sign_in_replace() -> eyre::Result<()> {
 
 /// A config that is one of its own version files is bumped once, also when the new version contains
 /// the old one, and without a warning.
-/// The formatting around the value stays.
 #[test]
 fn test_config_that_is_its_own_version_file_is_bumped_once() -> eyre::Result<()> {
     let toml = |version: &str| {
@@ -2449,7 +2448,7 @@ fn test_config_that_is_its_own_version_file_is_bumped_once() -> eyre::Result<()>
             version = "{version}"
 
             [tool.bumpversion]
-            current_version = "{version}"  # the released version
+            current_version = "{version}"
             parse = '(?P<major>\d+)\.(?P<minor>\d+)(\.(?P<patch>\d+))?'
             serialize = ["{{major}}.{{minor}}.{{patch}}", "{{major}}.{{minor}}"]
 
@@ -2491,19 +2490,21 @@ fn test_config_that_is_its_own_version_file_is_bumped_once() -> eyre::Result<()>
 }
 
 /// The global `search` and `replace` are for the version files.
-/// The config's own `current_version` becomes the new version whatever they say.
+/// The config's own `current_version` becomes the new version whatever they say, and nothing else in
+/// the config changes, such as its line endings.
 #[test]
 fn test_global_search_does_not_apply_to_the_config() -> eyre::Result<()> {
     let toml = |version: &str| {
         formatdoc! {r#"
             [tool.bumpversion]
-            current_version = "{version}"
+            current_version = "{version}"  # the released version
             search = "version: {{current_version}}"
             replace = "version: {{new_version}}"
 
             [[tool.bumpversion.files]]
             filename = "VERSION"
         "#}
+        .replace('\n', "\r\n")
     };
     let ini = |version: &str| {
         formatdoc! {"
@@ -2514,6 +2515,7 @@ fn test_global_search_does_not_apply_to_the_config() -> eyre::Result<()> {
 
             [bumpversion:file:VERSION]
         "}
+        .replace('\n', "\r\n")
     };
     for (name, before, after) in [
         (".bumpversion.toml", toml("1.2.3"), toml("1.2.4")),

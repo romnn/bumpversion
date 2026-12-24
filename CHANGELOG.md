@@ -32,4 +32,4 @@
 - **Breaking: A `$` in `replace` is a literal dollar sign unless `regex = true` is set.** `$version = "{new_version}"` used to lose `$version`. Write `$` instead of `$$`.
 - **A config file that is one of its own version files is updated once.** A bump from `1.2` to `1.2.1` used to leave `current_version = 1.2.1.1` in it.
 - **Breaking: The config's `current_version` always becomes the new version.** The global `search` and `replace` used to be applied to it, so a `search` such as `version: {current_version}` left it at the old version.
-- **A comment behind `current_version` in a TOML config survives a bump.**
+- **A bump keeps the line endings of a TOML config, and a comment behind its `current_version`.**

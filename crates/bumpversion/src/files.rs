@@ -100,12 +100,7 @@ where
         ctx.insert("new_version", &new_version);
         let as_configured = ctx.insert("current_version", &as_serialized);
 
-        let replacement = Replacement {
-            search: change.search.as_ref().format(&ctx, true)?,
-            search_pattern: change.search.to_string(),
-            replace: PythonFormatString::parse(&change.replace)?.format(&ctx, true)?,
-            replace_pattern: change.replace.clone(),
-        };
+        let replace = PythonFormatString::parse(&change.replace)?.format(&ctx, true)?;
 
         // With `current_version = "1.2"`, a file can hold `1.2` although it serializes `1.2.0`.
         let mut is_found = false;
@@ -114,27 +109,30 @@ where
             let search = change.search.format(&ctx, true)?;
             is_found |= search.is_match(&modification.after);
             let after = match change.search {
-                RegexTemplate::Regex(_) => {
-                    search.replace_all(&modification.after, &replacement.replace)
-                }
+                RegexTemplate::Regex(_) => search.replace_all(&modification.after, &replace),
                 RegexTemplate::Escaped(_) => {
-                    let literal = regex::NoExpand(&replacement.replace);
-                    search.replace_all(&modification.after, literal)
+                    search.replace_all(&modification.after, regex::NoExpand(&replace))
                 }
             };
             if after != modification.after {
                 modification.after = after.into_owned();
+                modification.replacements.push(Replacement {
+                    search: change.search.as_ref().format(&ctx, true)?,
+                    search_pattern: change.search.to_string(),
+                    replace,
+                    replace_pattern: change.replace.clone(),
+                });
                 break;
             }
         }
 
         if !is_found && !change.ignore_missing_version {
+            ctx.insert("current_version", &as_serialized);
             return Err(ReplaceVersionError::VersionNotFound {
                 path: path.to_path_buf(),
-                search: replacement.search,
+                search: change.search.as_ref().format(&ctx, true)?,
             });
         }
-        modification.replacements.push(replacement);
     }
 
     Ok(())

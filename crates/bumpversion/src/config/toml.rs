@@ -1,31 +1,31 @@
 use crate::files::{Modification, ReplaceVersionError};
-use toml_edit::{DocumentMut, Formatted, Item, Value};
+use toml_edit::{Document, Item, Value};
 
 /// Set `current_version` to `new_version` in the pending content of the configuration file.
+///
+/// Only the value changes, so the rest of the file keeps its formatting and its line endings.
 pub(crate) fn replace_version(
     modification: &mut Modification,
     new_version: &str,
 ) -> Result<(), ReplaceVersionError> {
-    let mut document = modification.after.parse::<DocumentMut>()?;
+    let document = Document::parse(modification.after.as_str())?;
     let value = ["tool", "bumpversion", "current_version"]
         .iter()
-        .try_fold(document.as_item_mut(), |item, key| item.get_mut(key))
-        .and_then(Item::as_value_mut);
-    let Some(Value::String(value)) = value else {
+        .try_fold(document.as_item(), |item, key| item.get(key))
+        .and_then(Item::as_value);
+    let Some((version, span)) = value.and_then(|value| value.as_str().zip(value.span())) else {
         tracing::info!("the config file sets no current_version");
         return Ok(());
     };
-
     // A change to the config as one of the configured files can have set it already.
-    if value.value() == new_version {
+    if version == new_version {
         return Ok(());
     }
 
-    let decor = value.decor().clone();
-    let before = std::mem::replace(value, Formatted::new(new_version.to_string())).into_value();
-    *value.decor_mut() = decor;
-    modification.after = document.to_string();
-    modification.report_current_version(before, new_version);
+    let version = version.to_string();
+    let value = Value::from(new_version).to_string();
+    modification.after.replace_range(span, &value);
+    modification.report_current_version(version, new_version);
     Ok(())
 }
 

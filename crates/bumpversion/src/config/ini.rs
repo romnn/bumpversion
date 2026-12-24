@@ -690,16 +690,20 @@ pub(crate) fn replace_version(
         tracing::info!("the config file sets no current_version");
         return Ok(());
     };
-    let Some(before) = modification.after.get(span.clone()).map(str::to_string) else {
+    let Some(value) = modification.after.get(span.clone()) else {
         return Err(ReplaceVersionError::IniSpan { span });
     };
+    // The value can start on the line below the key, after a comment.
+    let version = value.rsplit(['\n', '\r']).next().unwrap_or(value);
+    let version = version.trim_start().to_string();
     // A change to the config as one of the configured files can have set it already.
-    if before == new_version {
+    if version == new_version {
         return Ok(());
     }
 
+    let span = span.end - version.len()..span.end;
     modification.after.replace_range(span, new_version);
-    modification.report_current_version(before, new_version);
+    modification.report_current_version(version, new_version);
     Ok(())
 }
 
@@ -1322,6 +1326,15 @@ mod tests {
                 commit = True
             ", spaces = "  "}
             .replace('\n', "\r"),
+            // A value below its key, after a comment
+            indoc::indoc! {"
+                [bumpversion]
+                current_version =
+                    # The same as in the manifest
+                    <version>
+                commit = True
+            "}
+            .to_string(),
             // The defaults of every section
             indoc::indoc! {"
                 [bumpversion]
@@ -1357,6 +1370,7 @@ mod tests {
             let config = Config::from_ini(&before, 0, &mut vec![])?;
             let version = config.and_then(|config| config.global.current_version);
             let expected_version = ini.contains("<version>").then(|| "1.2.3".to_string());
+            let version = version.map(|version| version.trim().to_string());
             similar_asserts::assert_eq!(version, expected_version, "{ini:?}");
             similar_asserts::assert_eq!(bump(&before)?, ini.replace("<version>", "1.2.4"));
         }

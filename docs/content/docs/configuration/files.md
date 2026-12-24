@@ -108,7 +108,7 @@ left at an older version:
 
 {{< terminal "missing-version" >}}
 
-Neither failure changes a file, and a dry run fails in the same way.
+Both stop the bump before it rewrites a file, also in a dry run.
 
 A file that may lack the version can say so. The bump then goes on without it:
 
