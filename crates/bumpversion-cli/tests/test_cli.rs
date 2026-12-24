@@ -2767,6 +2767,117 @@ fn test_entries_are_limited_to_some_components() -> eyre::Result<()> {
     Ok(())
 }
 
+/// A misspelled key stops every command and is shown where it is, in every kind of table.
+/// A key that is not close to a known one can be of a newer bump-my-version, so it is a warning.
+#[test]
+fn test_unknown_keys() -> eyre::Result<()> {
+    let toml = |global: &str, file: &str, part: &str| {
+        formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            {global} = true
+
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+            {file} = "{{new_version}}"
+
+            [tool.bumpversion.parts.patch]
+            {part} = "0"
+        "#}
+    };
+    let ini = |global: &str, file: &str, part: &str| {
+        formatdoc! {"
+            [DEFAULT]
+            replaces = an option for other tools
+
+            [bumpversion]
+            current_version = 1.2.3
+            {global} = True
+
+            [bumpversion:file:VERSION]
+            {file} = {{new_version}}
+
+            [bumpversion:part:patch]
+            {part} = 0
+        "}
+    };
+    let show = |name: &str, config: &str| -> eyre::Result<(bool, String, String)> {
+        let temp = repo_with(name, config)?;
+        let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(temp.path())
+            .args(["--color", "never", "show", "current_version"])
+            .output()?;
+        Ok((
+            output.status.success(),
+            String::from_utf8(output.stdout)?,
+            String::from_utf8(output.stderr)?,
+        ))
+    };
+
+    for (keys, misspelled) in [
+        (["commit", "replace", "first_value"], None),
+        (
+            ["commits", "replace", "first_value"],
+            Some(("commits", "commit")),
+        ),
+        (
+            ["allow-dirt", "replace", "first_value"],
+            Some(("allow-dirt", "allow_dirty")),
+        ),
+        (
+            ["commit", "replaces", "first_value"],
+            Some(("replaces", "replace")),
+        ),
+        (
+            ["commit", "replace", "first-value"],
+            Some(("first-value", "first_value")),
+        ),
+    ] {
+        let [global, file, part] = keys;
+        for (name, config) in [
+            (".bumpversion.toml", toml(global, file, part)),
+            (".bumpversion.cfg", ini(global, file, part)),
+        ] {
+            let (success, stdout, stderr) = show(name, &config)?;
+            let Some((key, expected)) = misspelled else {
+                assert_eq!(
+                    (success, &*stdout, &*stderr),
+                    (true, "1.2.3\n", ""),
+                    "{name}"
+                );
+                continue;
+            };
+            assert!(!success, "{name} {key}");
+            assert!(
+                stderr.contains(&format!("unknown config key `{key}`"))
+                    && stderr.contains(&format!("did you mean `{expected}`?")),
+                "{name} {key}: {stderr}"
+            );
+        }
+    }
+
+    for (name, config) in [
+        (
+            ".bumpversion.toml",
+            toml("moveable_tags", "key_path", "source"),
+        ),
+        (
+            ".bumpversion.cfg",
+            ini("moveable_tags", "key_path", "source"),
+        ),
+    ] {
+        let (success, stdout, stderr) = show(name, &config)?;
+        assert_eq!((success, &*stdout), (true, "1.2.3\n"), "{name}: {stderr}");
+        for key in ["moveable_tags", "key_path", "source"] {
+            assert!(
+                stderr.contains(&format!("warning: unknown config key `{key}`")),
+                "{name}: {stderr}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// `excluded_paths` and `--no-configured-files` select a file by the path that its entry spells,
 /// which for a symlink is not the path of its target.
 #[cfg(unix)]

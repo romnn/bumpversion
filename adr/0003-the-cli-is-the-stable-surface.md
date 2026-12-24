@@ -24,4 +24,4 @@ If the library ever gains users of its own, this decision needs a superseding AD
 
 - `AGENTS.md`, "Changelog and versioning"
 - `CHANGELOG.md`
-- [ADR 5](0005-read-bump-my-version-configuration-but-stop-at-a-misspelled-section.md) and [ADR 2](0002-one-cli-crate-ships-bumpversion-and-cargo-bumpversion.md), which define the configuration and command-line surfaces
+- [ADR 6](0006-read-bump-my-version-configuration-but-stop-at-typing-mistakes.md) and [ADR 2](0002-one-cli-crate-ships-bumpversion-and-cargo-bumpversion.md), which define the configuration and command-line surfaces

@@ -44,9 +44,11 @@ The bump-my-version commands carry over like this:
 | `tag_name` with placeholders other than `{new_version}` | Every command fails, `show` included. See [Messages and tag names]({{< ref "/docs/configuration/vcs.md#messages-and-tag-names" >}}). |
 | Settings in `Cargo.toml` | Not read. Use `.bumpversion.toml`, as [Rust projects]({{< ref "/docs/rust.md" >}}) shows. |
 
-A misspelled INI section, such as `[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]`
-instead of `[bumpversion:file:VERSION]`, is an error. bump-my-version ignores it, so the file may be
-left unchanged. [INI]({{< ref "/docs/configuration/formats.md#ini" >}}) says which sections count as
+Any other key that bumpversion does not know is ignored with a warning.
+
+A typing mistake is an error. bump-my-version ignores a key such as `commits`, or an INI section such as
+`[bumpversion:path:VERSION]` or `[bumpverison:file:VERSION]` instead of `[bumpversion:file:VERSION]`,
+so the release may go ahead without a commit or a file. [INI]({{< ref "/docs/configuration/formats.md#ini" >}}) says which sections count as
 misspelled.
 
 A bump prints no report unless you pass `-v`; see

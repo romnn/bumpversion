@@ -1,6 +1,8 @@
 use crate::{
     config::{
-        self, FileConfig, GlobalConfig, InputFile, VersionComponentSpec, pyproject_toml::ValueKind,
+        self, FileConfig, GlobalConfig, InputFile, VersionComponentSpec,
+        keys::{KnownKeys, is_typo_of},
+        pyproject_toml::ValueKind,
     },
     diagnostics::{FileId, Span},
     f_string::{self, PythonFormatString},
@@ -63,6 +65,9 @@ pub enum ParseError {
         /// Source span of the section.
         span: Span,
     },
+    /// A key is misspelled.
+    #[error(transparent)]
+    MisspelledKey(config::keys::MisspelledKey),
     /// INI deserialization error.
     #[error(transparent)]
     Ini {
@@ -148,6 +153,7 @@ mod diagnostics {
                              `bumpversion:glob:<pattern>` or `bumpversion:part:<name>`",
                         )]),
                 ],
+                Self::MisspelledKey(source) => source.to_diagnostics(file_id),
                 Self::Ini { source } => source.to_diagnostics(file_id),
             }
         }
@@ -282,31 +288,71 @@ pub fn as_optional(value: ini::Spanned<String>) -> Option<ini::Spanned<String>> 
     }
 }
 
+/// A section of the config, which keeps track of the options that are read from it.
+struct ConfigSection<'a> {
+    section: ini::SectionProxy<'a>,
+    known: KnownKeys,
+}
+
+impl<'a> ConfigSection<'a> {
+    fn new(section: ini::SectionProxy<'a>) -> Self {
+        Self {
+            section,
+            known: KnownKeys::default(),
+        }
+    }
+
+    /// Returns the value that the section sets or inherits.
+    fn get(&mut self, key: &'static str) -> Option<&'a ini::Spanned<String>> {
+        self.known.add(key);
+        self.section.get(key)
+    }
+
+    /// Returns the value that the section sets itself.
+    fn get_own(&mut self, key: &'static str) -> Option<&'a ini::Spanned<String>> {
+        self.known.add(key);
+        self.section.section.get(key)
+    }
+
+    /// Fail at a misspelled option, and warn about any other option that has not been read.
+    ///
+    /// The options under `[DEFAULT]` can be meant for the sections of other tools.
+    fn check_keys(
+        &self,
+        file_id: FileId,
+        diagnostics: &mut Vec<Diagnostic<FileId>>,
+    ) -> Result<(), ParseError> {
+        let keys = self.section.section.keys();
+        let keys = keys.map(|key| (key.as_ref().as_str(), key.span.clone()));
+        self.known
+            .check(keys, file_id, diagnostics)
+            .map_err(ParseError::MisspelledKey)
+    }
+}
+
 /// Returns the value of option `key`, which the section sets or inherits.
-fn get_option(value: ini::SectionProxy<'_>, key: &str) -> Option<ini::Spanned<String>> {
-    value.get(key).cloned().and_then(as_optional)
+fn get_option(section: &mut ConfigSection<'_>, key: &'static str) -> Option<ini::Spanned<String>> {
+    section.get(key).cloned().and_then(as_optional)
 }
 
 /// Returns the value of option `key`, which can also be set under the name `alias`.
 ///
 /// `key` wins over `alias`, and either of them in the section wins over an inherited one.
 fn get_option_with_alias(
-    value: ini::SectionProxy<'_>,
-    key: &str,
-    alias: &str,
+    section: &mut ConfigSection<'_>,
+    key: &'static str,
+    alias: &'static str,
 ) -> Option<ini::Spanned<String>> {
-    let own = value.section;
-    own.get(key)
-        .or_else(|| own.get(alias))
-        .or_else(|| value.get(key))
-        .or_else(|| value.get(alias))
+    section
+        .get_own(key)
+        .or(section.get_own(alias))
+        .or(section.get(key))
+        .or(section.get(alias))
         .cloned()
         .and_then(as_optional)
 }
 
-pub(crate) fn parse_part_config(
-    value: ini::SectionProxy<'_>,
-) -> Result<VersionComponentSpec, ParseError> {
+fn parse_part_config(value: &mut ConfigSection<'_>) -> Result<VersionComponentSpec, ParseError> {
     let independent = get_optional_bool(value, "independent")?;
 
     let optional_value = get_option(value, "optional_value").map(ini::Spanned::into_inner);
@@ -331,13 +377,16 @@ pub(crate) fn parse_part_config(
     })
 }
 
-fn get_optional_bool(value: ini::SectionProxy<'_>, key: &str) -> Result<Option<bool>, ParseError> {
+fn get_optional_bool(
+    value: &mut ConfigSection<'_>,
+    key: &'static str,
+) -> Result<Option<bool>, ParseError> {
     get_option(value, key).as_ref().map(as_bool).transpose()
 }
 
 fn get_optional_string_array(
-    value: ini::SectionProxy<'_>,
-    key: &str,
+    value: &mut ConfigSection<'_>,
+    key: &'static str,
 ) -> Result<Option<Vec<String>>, ParseError> {
     get_option(value, key)
         .map(|value| as_string_array(value, true))
@@ -345,8 +394,8 @@ fn get_optional_string_array(
 }
 
 fn get_optional_path_array(
-    value: ini::SectionProxy<'_>,
-    key: &str,
+    value: &mut ConfigSection<'_>,
+    key: &'static str,
 ) -> Result<Option<Vec<PathBuf>>, ParseError> {
     Ok(get_optional_string_array(value, key)?
         .map(|values| values.into_iter().map(PathBuf::from).collect()))
@@ -359,7 +408,7 @@ struct GlobalSection {
     current_version_span: Option<Span>,
 }
 
-fn parse_global_config(value: ini::SectionProxy<'_>) -> Result<GlobalSection, ParseError> {
+fn parse_global_config(value: &mut ConfigSection<'_>) -> Result<GlobalSection, ParseError> {
     let current_version = get_option(value, "current_version");
     let current_version_span = current_version.as_ref().map(|version| version.span.clone());
     let current_version = current_version.map(ini::Spanned::into_inner);
@@ -448,7 +497,7 @@ fn parse_global_config(value: ini::SectionProxy<'_>) -> Result<GlobalSection, Pa
     })
 }
 
-pub(crate) fn parse_file_config(value: ini::SectionProxy<'_>) -> Result<FileConfig, ParseError> {
+fn parse_file_config(value: &mut ConfigSection<'_>) -> Result<FileConfig, ParseError> {
     let search = get_option(value, "search")
         .map(as_format_string)
         .transpose()?;
@@ -469,9 +518,8 @@ pub(crate) fn parse_file_config(value: ini::SectionProxy<'_>) -> Result<FileConf
 
     // An inherited `ignore_missing_files` is the setting of the global section.
     let ignore_missing_file = value
-        .section
-        .get("ignore_missing_files")
-        .or_else(|| value.get("ignore_missing_file"))
+        .get_own("ignore_missing_files")
+        .or(value.get("ignore_missing_file"))
         .cloned()
         .and_then(as_optional)
         .as_ref()
@@ -531,11 +579,10 @@ impl<'a> Section<'a> {
 /// Whether the first part of a section name is `bumpversion`, give or take its case and one typing
 /// mistake.
 ///
-/// A typing mistake is a wrong, missing or extra character, or two neighboring ones swapped.
 /// Any other section belongs to another tool.
 fn is_meant_for_bumpversion(name: &str) -> bool {
     let (first, _) = name.split_once(':').unwrap_or((name, ""));
-    strsim::osa_distance(&first.trim().to_lowercase(), GLOBAL_SECTION) <= 1
+    is_typo_of(&first.trim().to_lowercase(), GLOBAL_SECTION)
 }
 
 /// The bumpversion configuration of an INI document.
@@ -570,29 +617,30 @@ impl Document {
             .filter_map(|name| config.section(name));
         for section in sections {
             let section_name = &section.section.name;
+            let mut section = ConfigSection::new(section);
             match Section::parse(section_name) {
                 Some(Section::Global) => {
                     GlobalSection {
                         config: out.global,
                         current_version_span,
-                    } = parse_global_config(section)?;
+                    } = parse_global_config(&mut section)?;
                 }
                 Some(Section::File { path }) => {
-                    let config = parse_file_config(section)?;
+                    let config = parse_file_config(&mut section)?;
                     out.files.push((InputFile::Path(path.into()), config));
                 }
                 Some(Section::Glob { pattern }) => {
-                    let config = parse_file_config(section)?;
+                    let config = parse_file_config(&mut section)?;
                     out.files.push((InputFile::glob(pattern), config));
                 }
                 Some(Section::Part { name }) => {
-                    let config = parse_part_config(section)?;
+                    let config = parse_part_config(&mut section)?;
                     out.components.insert(name.into(), config);
                 }
                 None if is_meant_for_bumpversion(section_name) => {
                     return Err(ParseError::UnknownSection {
                         name: section_name.to_string(),
-                        span: section.span().clone(),
+                        span: section_name.span.clone(),
                     });
                 }
                 None => {
@@ -600,7 +648,7 @@ impl Document {
                         let diagnostic = Diagnostic::warning()
                             .with_message(format!("unexpected section `{section_name}`"))
                             .with_labels(vec![
-                                Label::primary(file_id, section.span().clone())
+                                Label::primary(file_id, section_name.span.clone())
                                     .with_message("sections of other tools are ignored"),
                             ]);
                         diagnostics.push(diagnostic);
@@ -608,6 +656,7 @@ impl Document {
                     continue;
                 }
             }
+            section.check_keys(file_id, diagnostics)?;
             found = true;
         }
 

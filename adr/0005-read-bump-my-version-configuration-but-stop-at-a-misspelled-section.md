@@ -1,6 +1,6 @@
 # 5. Read bump-my-version's configuration files unchanged, but stop at a misspelled section
 
-**Status:** accepted · **Date:** 2026-12-24 · **Supersedes:** [ADR 1](0001-read-bump-my-version-configuration-unchanged.md)
+**Status:** superseded by [ADR 6](0006-read-bump-my-version-configuration-but-stop-at-typing-mistakes.md) · **Date:** 2026-12-24 · **Supersedes:** [ADR 1](0001-read-bump-my-version-configuration-unchanged.md)
 
 ## Context
 
