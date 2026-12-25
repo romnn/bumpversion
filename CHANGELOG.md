@@ -34,6 +34,8 @@
 - **Breaking: When an INI section sets an option under both of its names, the one that bump-my-version knows wins.** These are `message` before `commit_message` and `sign_tags` before `sign_tag`.
 - **`parse = None` and `values = None` in an INI config mean unset**, as for every other option.
 - **Breaking: A bump stops before it rewrites anything when a configured file does not contain the searched text**, as in bump-my-version. The release used to go ahead without that file. Set `ignore_missing_version = true` or pass `--ignore-missing-version` to allow it.
+- **A bump no longer resets a component with `always_increment`.** A patch bump of `1.2.3+45` used to give `1.2.4+0` instead of `1.2.4+46`.
+- **A bump resets the components behind an `independent` one.** They used to keep their values.
 - **A file that holds the version as the config spells it is bumped.** With `current_version = "1.2"` and a `serialize` that writes `1.2.0`, a file with `1.2` used to stay as it was.
 - **Breaking: A `$` in `replace` is a literal dollar sign.** `$version = "{new_version}"` used to lose `$version`. Write `$` instead of `$$`.
 - **A config file that is one of its own version files is updated once.** A bump from `1.2` to `1.2.1` used to leave `current_version = 1.2.1.1` in it.

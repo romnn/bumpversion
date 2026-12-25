@@ -584,7 +584,6 @@ impl Version {
 
         let mut new_components = self.components.clone();
         let (always_increment_values, mut components_to_reset) = self.always_increment()?;
-        // dbg!(&always_increment_values, &components_to_reset);
 
         new_components.extend(
             always_increment_values
@@ -604,27 +603,14 @@ impl Version {
             components_to_reset.extend(dependants);
         }
 
-        // dbg!(&new_components, &components_to_reset);
-
         for comp_name in components_to_reset {
-            // dbg!(&comp_name);
-            // dbg!(&self.components);
-            let is_independent = self
+            let component = self
                 .components
                 .get(comp_name)
-                .ok_or_else(|| BumpError::InvalidComponent(comp_name.to_string()))?
-                .spec
-                .independent
-                == Some(true);
-            if !is_independent {
-                let first = self
-                    .components
-                    .get(comp_name)
-                    .ok_or_else(|| BumpError::InvalidComponent(comp_name.to_string()))?
-                    .first();
-                new_components.insert(comp_name.to_string(), first);
-                // *new_components.entry(comp_name.to_string()).or_default() =
-                //     self.components[comp_name].first();
+                .ok_or_else(|| BumpError::InvalidComponent(comp_name.to_string()))?;
+            // A component that always increments keeps counting instead.
+            if component.spec.independent != Some(true) && !component.spec.always_increment {
+                new_components.insert(comp_name.to_string(), component.first());
             }
         }
 
@@ -656,11 +642,6 @@ impl VersionSpec {
     #[must_use]
     pub fn from_components(components: VersionComponentConfigs) -> Self {
         let mut dependency_map: HashMap<String, Vec<String>> = HashMap::new();
-        // let mut previous_component: &String = components
-        //     .keys()
-        //     .next()
-        //     .ok_or_else(|| eyre::eyre!("must have at least one component"))?;
-
         let components_to_always_increment: Vec<String> = components
             .iter()
             .filter_map(|(comp_name, comp_config)| {
@@ -673,29 +654,22 @@ impl VersionSpec {
             .cloned()
             .collect();
 
-        // for (comp_name, comp_config) in components.iter().skip(1) {
-        for (previous_component, (comp_name, comp_config)) in
-            components.keys().zip(components.iter().skip(1))
-        {
+        // An independent component is left out of the chain, so the one after it depends on the one
+        // before it.
+        let mut chain = components.iter();
+        let mut previous_component = chain.next().map(|(comp_name, _)| comp_name);
+        for (comp_name, comp_config) in chain {
             if comp_config.independent == Some(true) {
                 continue;
             }
-            if let Some(ref depends_on) = comp_config.depends_on {
+            if let Some(depends_on) = comp_config.depends_on.as_ref().or(previous_component) {
                 dependency_map
                     .entry(depends_on.clone())
                     .or_default()
                     .push(comp_name.clone());
-            } else {
-                dependency_map
-                    .entry(previous_component.clone())
-                    .or_default()
-                    .push(comp_name.clone());
             }
-            // previous_component = comp_name;
+            previous_component = Some(comp_name);
         }
-
-        // dbg!(&components_to_always_increment);
-        // dbg!(&dependency_map);
 
         Self {
             components,
