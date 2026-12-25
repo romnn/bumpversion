@@ -124,8 +124,8 @@ A component moves in one of two ways:
   fails with `the component has already the maximum value among [...] and cannot be bumped`.
 - **A numeric component** is incremented, and a reset sends it to `0`.
 
-Use `independent = true` for a counter that should survive unrelated bumps, such as a build number
-that only counts up.
+Use `independent = true` for a counter that should survive unrelated bumps, and
+`always_increment = true` for one that every bump moves on, such as a build number that only counts up.
 
 ### Resetting to something other than the first value
 

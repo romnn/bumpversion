@@ -1,7 +1,10 @@
 //! Integration tests for version component bumping.
 
-use bumpversion::{config::version::VersionComponentSpec, version::Component};
-use color_eyre::eyre;
+use bumpversion::{
+    config::version::VersionComponentSpec,
+    version::{Component, VersionSpec},
+};
+use color_eyre::eyre::{self, OptionExt as _};
 
 #[test]
 fn test_numeric_bump() -> eyre::Result<()> {
@@ -87,4 +90,50 @@ fn test_reset_to_first_values() {
     let component = Component::new(Some("b"), spec);
     let reset = component.first();
     assert_eq!(reset.value(), Some("a"));
+}
+
+/// Bump `component` of a version `1.2.7.3` whose third component has the settings `build`.
+fn bump_with_build(build: &VersionComponentSpec, component: &str) -> eyre::Result<String> {
+    let names = ["major", "minor", "build", "patch"];
+    let components = names
+        .iter()
+        .map(|name| {
+            let spec = match *name {
+                "build" => build.clone(),
+                _ => VersionComponentSpec::default(),
+            };
+            (name.to_string(), spec)
+        })
+        .collect();
+    let version = VersionSpec::from_components(components)
+        .build(&names.into_iter().zip(["1", "2", "7", "3"]).collect());
+    let bumped = version.bump(component)?;
+    let values = names.map(|name| bumped.get(name).and_then(Component::value));
+    let values: Option<Vec<&str>> = values.into_iter().collect();
+    Ok(values.ok_or_eyre("a component has no value")?.join("."))
+}
+
+/// An independent component keeps its value, and the components behind it are reset without it.
+#[test]
+fn test_reset_passes_over_an_independent_component() -> eyre::Result<()> {
+    let build = VersionComponentSpec {
+        independent: Some(true),
+        ..VersionComponentSpec::default()
+    };
+    assert_eq!(bump_with_build(&build, "minor")?, "1.3.7.0");
+    assert_eq!(bump_with_build(&build, "build")?, "1.2.8.3");
+    assert_eq!(bump_with_build(&build, "patch")?, "1.2.7.4");
+    Ok(())
+}
+
+/// A component that always increments does so in the bumps that would reset it as well.
+#[test]
+fn test_always_increment_is_not_reset() -> eyre::Result<()> {
+    let build = VersionComponentSpec {
+        always_increment: true,
+        ..VersionComponentSpec::default()
+    };
+    assert_eq!(bump_with_build(&build, "minor")?, "1.3.8.0");
+    assert_eq!(bump_with_build(&build, "build")?, "1.2.8.0");
+    Ok(())
 }
