@@ -73,10 +73,10 @@ Hooks inherit the environment of `bumpversion`, plus these `BVHOOK_*` variables:
 | --- | --- |
 | `BVHOOK_NOW` | The local time, in RFC 3339. |
 | `BVHOOK_UTCNOW` | The UTC time, in RFC 3339. |
-| `BVHOOK_COMMIT_SHA` | The commit `HEAD` pointed to before the bump, not the release commit. Empty when the repository has no release tag. |
+| `BVHOOK_COMMIT_SHA` | The commit `HEAD` pointed to before the bump, not the release commit. Empty before the first commit. |
 | `BVHOOK_DISTANCE_TO_LATEST_TAG` | The number of commits since the most recent tag. |
 | `BVHOOK_IS_DIRTY` | `true` or `false`. |
-| `BVHOOK_CURRENT_VERSION` | The version in the latest release tag before the bump, which can differ from the config's `current_version`. Empty when the repository has no release tag. |
+| `BVHOOK_CURRENT_VERSION` | The version in the latest release tag before the bump, which can differ from the config's `current_version`. Empty when there is no release tag, or when `tag_name` does not contain `{new_version}`. |
 | `BVHOOK_CURRENT_TAG` | The most recent tag. |
 | `BVHOOK_BRANCH_NAME` | The current branch. |
 | `BVHOOK_SHORT_BRANCH_NAME` | The branch name, shortened. |

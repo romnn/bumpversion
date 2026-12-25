@@ -3,10 +3,13 @@
 //! Implements the `VersionControlSystem` trait using git commands.
 use crate::{
     command::{run_command, run_command_raw},
+    context::prefixed_env,
     f_string::{PythonFormatString, Value},
     vcs::{RevisionInfo, TagAndRevision, TagInfo, VersionControlSystem},
 };
 use async_process::Command;
+use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -39,49 +42,9 @@ pub enum Error {
     #[error("could not build the tag version pattern")]
     Regex(#[from] regex::Error),
 
-    /// Failed to parse tag output.
-    #[error(transparent)]
-    InvalidTag(#[from] InvalidTagError),
-
-    /// A template could not be rendered.
-    #[error("failed to template {format_string}")]
-    Format {
-        /// Underlying formatting error.
-        #[source]
-        source: crate::f_string::FormatError,
-        /// Template that failed to format.
-        format_string: PythonFormatString,
-    },
-}
-
-/// Errors parsing git tag strings into version metadata.
-#[derive(thiserror::Error, Debug)]
-pub enum InvalidTagError {
-    /// Tag output did not include a commit SHA.
-    #[error("tag {0:?} is missing commit SHA")]
-    MissingCommitSha(String),
-
-    /// Tag output did not include the distance to the latest tag.
-    #[error("tag {0:?} is missing distance to latest tag")]
-    MissingDistanceToLatestTag(String),
-
-    /// Distance to latest tag could not be parsed.
-    #[error("invalid distance to latest tag for {tag:?}")]
-    InvalidDistanceToLatestTag {
-        /// Underlying parse error.
-        #[source]
-        source: std::num::ParseIntError,
-        /// The tag string that contained the invalid distance.
-        tag: String,
-    },
-
-    /// Tag output did not include the tag name.
-    #[error("tag {0:?} is missing current tag")]
-    MissingCurrentTag(String),
-
-    /// Tag output did not include the version string.
-    #[error("tag {0:?} is missing version")]
-    MissingVersion(String),
+    /// Git described the current commit in a form that is not known.
+    #[error("could not read the output of git describe: {0:?}")]
+    InvalidDescription(String),
 }
 
 /// Represents a git repository at a given filesystem path.
@@ -94,70 +57,137 @@ pub struct GitRepository {
     path: PathBuf,
 }
 
-static FLAG_PATTERN: LazyLock<regex::Regex> = LazyLock::new(|| {
-    #[expect(
-        clippy::unwrap_used,
-        reason = "static regex pattern is a hard-coded literal and is guaranteed to be valid"
-    )]
-    regex::RegexBuilder::new(r"^(\(\?[aiLmsux]+\))")
-        .build()
-        .unwrap()
-});
-
-/// Extract the regex flags from the regex pattern.
-///
-/// # Returns
-/// The tuple `(pattern_without flags, flags)`.
-fn extract_regex_flags(pattern: &str) -> (&str, &str) {
-    let bits: Vec<_> = FLAG_PATTERN.split(pattern).collect();
-    let Some(pattern_without_flags) = bits.get(1).copied() else {
-        return (pattern, "");
-    };
-    let flags = bits.first().copied().unwrap_or("");
-    (pattern_without_flags, flags)
+/// The tags that a `tag_name` template makes.
+#[derive(Debug)]
+struct TagPattern<'a> {
+    /// Matches the tags, and some others, in the syntax of `git describe --match`.
+    glob: String,
+    /// Matches what a tag has before the version, or all of it if the template has no version.
+    before: regex::Regex,
+    /// Matches what a tag has behind the version, if the template has one.
+    behind: Option<regex::Regex>,
+    /// Reads a version.
+    parse: &'a regex::Regex,
 }
 
-/// Return the version from a tag
-///
-/// # Errors
-/// - When the given `parse_version_regex` cannot be transformed to extract the
-///   current version from the git tag
-fn get_version_from_tag<'a>(
-    tag: &'a str,
-    tag_name: &PythonFormatString,
-    parse_version_regex: &regex::Regex,
-) -> Result<Option<&'a str>, regex::Error> {
-    let parse_pattern = parse_version_regex.as_str();
-    let version_pattern = parse_pattern.replace(r"\\", r"\");
-    let (version_pattern, regex_flags) = extract_regex_flags(&version_pattern);
-    let PythonFormatString(values) = tag_name;
-
-    let mut prefix = String::new();
-    let mut suffix = String::new();
-    if let Some(idx) = values
-        .iter()
-        .position(|value| value == &Value::Argument("new_version".to_string()))
-    {
-        for value in values.iter().take(idx) {
-            prefix.push_str(&value.to_string());
+impl<'a> TagPattern<'a> {
+    /// Create the pattern for `tag_name` and the versions that `parse` reads.
+    ///
+    /// An environment variable stands for its value, so that packages that share a repository tell
+    /// their tags apart.
+    /// Any other placeholder can have another value in every tag, so it matches anything.
+    fn new(tag_name: &PythonFormatString, parse: &'a regex::Regex) -> Result<Self, regex::Error> {
+        let env: HashMap<String, String> = prefixed_env().collect();
+        let mut glob = String::new();
+        let mut before = String::new();
+        let mut behind = None;
+        for value in tag_name {
+            if behind.is_none() && value.as_argument() == Some("new_version") {
+                behind = Some(String::new());
+                glob.push('*');
+                continue;
+            }
+            let regex = behind.as_mut().unwrap_or(&mut before);
+            let text = match value {
+                Value::String(text) => Some(text),
+                Value::Argument(name) => env.get(name),
+            };
+            let Some(text) = text else {
+                glob.push('*');
+                regex.push_str(".*");
+                continue;
+            };
+            for character in text.chars() {
+                if matches!(character, '*' | '?' | '[' | '\\') {
+                    glob.push('\\');
+                }
+                glob.push(character);
+            }
+            regex.push_str(&regex::escape(text));
         }
-        for value in values.iter().skip(idx + 1) {
-            suffix.push_str(&value.to_string());
-        }
+        let whole = |regex: String| regex::Regex::new(&format!("^{regex}$"));
+        Ok(Self {
+            glob,
+            before: whole(before)?,
+            behind: behind.map(whole).transpose()?,
+            parse,
+        })
     }
 
-    let pattern = format!(
-        "{regex_flags}{}(?P<current_version>{version_pattern}){}",
-        regex::escape(&prefix),
-        regex::escape(&suffix),
-    );
-    let tag_regex = regex::RegexBuilder::new(&pattern).build()?;
-    let version = tag_regex
-        .captures_iter(tag)
-        .filter_map(|m| m.name("current_version"))
-        .map(|m| m.as_str())
-        .next();
-    Ok(version)
+    /// Returns what `tag` says about its release, or `None` if it is no release's tag, such as a
+    /// `v1` that moves along with the releases `v1.2.3` and `v1.2.4`.
+    fn tag_info(&self, tag: &str, distance_to_latest_tag: usize) -> Option<TagInfo> {
+        let current_version = match &self.behind {
+            Some(behind) => Some(self.version(tag, behind)?.to_string()),
+            None if self.before.is_match(tag) => None,
+            None => return None,
+        };
+        Some(TagInfo {
+            distance_to_latest_tag,
+            current_tag: tag.to_string(),
+            current_version,
+        })
+    }
+
+    /// Returns the version in `tag`, if it has one that can be read.
+    ///
+    /// `parse` reads a version from its start.
+    /// Next to a placeholder that matches anything, more than one part of the tag can be the
+    /// version.
+    /// It is the one that `parse` leaves the least of, and of those the longest.
+    fn version<'t>(&self, tag: &'t str, behind: &regex::Regex) -> Option<&'t str> {
+        let splits = |text: &'t str| {
+            let ends = text.char_indices().map(|(index, _)| index);
+            ends.chain([text.len()])
+                .map(move |index| text.split_at(index))
+        };
+        splits(tag)
+            .filter(|(before, _)| self.before.is_match(before))
+            .flat_map(|(_, rest)| splits(rest))
+            .filter(|(_, rest)| behind.is_match(rest))
+            .filter_map(|(version, _)| {
+                let read = self.parse.find(version)?;
+                let is_version = read.start() == 0 && !read.is_empty();
+                is_version.then(|| (version.len() - read.len(), version))
+            })
+            .min_by_key(|(unread, version)| (*unread, Reverse(version.len())))
+            .map(|(_, version)| version)
+    }
+}
+
+/// What `git describe --long --always` prints about the current commit.
+#[derive(Debug, PartialEq, Eq)]
+struct Description<'a> {
+    commit_sha: &'a str,
+    dirty: bool,
+    /// The closest matching tag and the number of commits since it.
+    tag: Option<(&'a str, usize)>,
+}
+
+impl<'a> Description<'a> {
+    /// Parse `<tag>-<distance>-g<commit>`, or the commit alone, with `-dirty` behind either.
+    fn parse(output: &'a str) -> Option<Self> {
+        let output = output.trim_end();
+        let clean = output.strip_suffix("-dirty");
+        let dirty = clean.is_some();
+        let description = clean.unwrap_or(output);
+
+        let Some((tag, commit_sha)) = description.rsplit_once("-g") else {
+            let commit_sha = description;
+            return Some(Self {
+                commit_sha,
+                dirty,
+                tag: None,
+            });
+        };
+        let (name, distance) = tag.rsplit_once('-')?;
+        let tag = Some((name, distance.parse().ok()?));
+        Some(Self {
+            commit_sha,
+            dirty,
+            tag,
+        })
+    }
 }
 
 /// Regex used to remove non-alphanumeric characters from branch names.
@@ -236,8 +266,32 @@ impl GitRepository {
         Ok(())
     }
 
-    /// Returns a dictionary containing revision information.
-    async fn revision_info(&self) -> Result<Option<RevisionInfo>, Error> {
+    /// Whether the repository has a commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::CommandFailed`] if git cannot be run or there is no repository.
+    async fn has_commit(&self) -> Result<bool, Error> {
+        let mut cmd = Command::new("git");
+        cmd.args(["rev-parse", "--verify", "--quiet", "HEAD"])
+            .current_dir(&self.path);
+        match run_command(&mut cmd).await {
+            Ok(_) => Ok(true),
+            Err(crate::command::Error::Failed { output, .. })
+                if output.status.code() == Some(1) =>
+            {
+                Ok(false)
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// Returns the names of the current branch and the root of the working tree.
+    async fn revision_info(
+        &self,
+        commit_sha: &str,
+        dirty: bool,
+    ) -> Result<Option<RevisionInfo>, Error> {
         let mut cmd = Command::new("git");
         cmd.args(["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"])
             .current_dir(&self.path);
@@ -258,104 +312,12 @@ impl GitRepository {
             .collect();
 
         Ok(Some(RevisionInfo {
+            commit_sha: commit_sha.to_string(),
+            dirty,
             branch_name: branch_name.to_string(),
             short_branch_name,
             repository_root,
         }))
-    }
-
-    /// Get the commit info for the repo.
-    ///
-    /// The `tag_name` is the tag name format used to locate the latest tag.
-    /// The `parse_pattern` is a regular expression pattern used to parse the version from the tag.
-    async fn latest_tag_info(
-        &self,
-        tag_name: &PythonFormatString,
-        parse_version_regex: &regex::Regex,
-    ) -> Result<Option<TagInfo>, Error> {
-        let tag_pattern = tag_name
-            .format(&[("new_version", "*")].into_iter().collect(), true)
-            .map_err(|source| Error::Format {
-                source,
-                format_string: tag_name.clone(),
-            })?;
-        // let tag_pattern = tag_name.replace("{new_version}", "*");
-
-        // get info about the latest tag in git
-        let match_tag_pattern_flag = format!("--match={tag_pattern}");
-        let mut cmd = Command::new("git");
-        cmd.args([
-            "describe",
-            "--dirty",
-            "--tags",
-            "--long",
-            "--abbrev=40",
-            &match_tag_pattern_flag,
-        ])
-        .current_dir(&self.path);
-
-        match run_command(&mut cmd).await {
-            Ok(tag_info) => {
-                let raw_tag = tag_info.stdout;
-                let mut tag_parts: Vec<&str> = raw_tag.split('-').collect();
-
-                let dirty = tag_parts
-                    .last()
-                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("dirty"));
-                if dirty {
-                    let _ = tag_parts.pop();
-                }
-
-                let commit_sha = tag_parts
-                    .pop()
-                    .ok_or_else(|| InvalidTagError::MissingCommitSha(raw_tag.clone()))?
-                    .trim_start_matches('g')
-                    .to_string();
-
-                let distance_to_latest_tag = tag_parts
-                    .pop()
-                    .ok_or_else(|| InvalidTagError::MissingDistanceToLatestTag(raw_tag.clone()))?
-                    .parse::<usize>()
-                    .map_err(|source| InvalidTagError::InvalidDistanceToLatestTag {
-                        source,
-                        tag: raw_tag.clone(),
-                    })?;
-                let current_tag = tag_parts.join("-");
-                let version = get_version_from_tag(&current_tag, tag_name, parse_version_regex)?;
-                let current_numeric_version = current_tag.trim_start_matches('v').to_string();
-                let current_version = version
-                    .unwrap_or(current_numeric_version.as_str())
-                    .to_string();
-
-                tracing::debug!(
-                    dirty,
-                    commit_sha,
-                    distance_to_latest_tag,
-                    current_tag,
-                    version,
-                    current_numeric_version,
-                    current_version
-                );
-
-                Ok(Some(TagInfo {
-                    dirty,
-                    commit_sha,
-                    distance_to_latest_tag,
-                    current_tag,
-                    current_version,
-                }))
-            }
-            Err(err) => {
-                if let crate::command::Error::Failed { ref output, .. } = err
-                    && output
-                        .stderr
-                        .contains("No names found, cannot describe anything")
-                {
-                    return Ok(None);
-                }
-                Err(err.into())
-            }
-        }
     }
 }
 
@@ -525,10 +487,40 @@ impl VersionControlSystem for GitRepository {
             tracing::debug!("failed to update git index: {err}");
         }
 
-        let tag = self.latest_tag_info(tag_name, parse_version_regex).await?;
-        let revision = self.revision_info().await.ok().flatten();
+        if !self.has_commit().await? {
+            return Ok(TagAndRevision::default());
+        }
 
-        Ok(TagAndRevision { tag, revision })
+        let pattern = TagPattern::new(tag_name, parse_version_regex)?;
+        let mut others: Vec<String> = Vec::new();
+        loop {
+            let mut cmd = Command::new("git");
+            // `--always` describes a commit without a matching tag by its hash, where git would
+            // fail with a message in the user's language.
+            cmd.args(["describe", "--dirty", "--tags", "--long", "--always"])
+                .args(["--abbrev=64", &format!("--match={}", pattern.glob)])
+                .args(others.iter().map(|name| format!("--exclude={name}")))
+                .current_dir(&self.path);
+            let output = run_command(&mut cmd).await?.stdout;
+            let description = Description::parse(&output)
+                .ok_or_else(|| Error::InvalidDescription(output.clone()))?;
+            tracing::debug!(?description);
+
+            let tag = match description.tag {
+                Some((name, distance)) => {
+                    let Some(tag) = pattern.tag_info(name, distance) else {
+                        others.push(name.to_string());
+                        continue;
+                    };
+                    Some(tag)
+                }
+                None => None,
+            };
+            let revision = self
+                .revision_info(description.commit_sha, description.dirty)
+                .await?;
+            return Ok(TagAndRevision { tag, revision });
+        }
     }
 }
 
@@ -538,7 +530,11 @@ mod tests {
         command::run_command,
         f_string::PythonFormatString,
         tests::sim_assert_eq_sorted,
-        vcs::{VersionControlSystem, git, temp::EphemeralRepository},
+        vcs::{
+            VersionControlSystem,
+            git::{self, Description, TagPattern},
+            temp::EphemeralRepository,
+        },
     };
     use async_process::Command;
     use color_eyre::eyre;
@@ -549,13 +545,77 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn test_get_version_from_tag() -> eyre::Result<()> {
-        crate::tests::init();
-        let regex_pattern =
-            regex::RegexBuilder::new(r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)").build()?;
-        let tag_name = PythonFormatString::parse("v{new_version}")?;
-        let version = super::get_version_from_tag("v2.1.4", &tag_name, &regex_pattern)?;
-        sim_assert_eq!(version, Some("2.1.4"));
+    fn test_description_of_a_commit() {
+        for (output, commit_sha, dirty, tag) in [
+            ("c1a7e8f\n", "c1a7e8f", false, None),
+            ("c1a7e8f-dirty\n", "c1a7e8f", true, None),
+            ("v1.2.3-0-gc1a7e8f\n", "c1a7e8f", false, Some(("v1.2.3", 0))),
+            (
+                "my-gem-v1.2.3-rc.1-14-gc1a7e8f-dirty\n",
+                "c1a7e8f",
+                true,
+                Some(("my-gem-v1.2.3-rc.1", 14)),
+            ),
+        ] {
+            sim_assert_eq!(
+                Description::parse(output),
+                Some(Description {
+                    commit_sha,
+                    dirty,
+                    tag
+                })
+            );
+        }
+    }
+
+    /// The tags to look for follow from `tag_name`, and `parse` tells the version in one, however
+    /// it is written and whatever stands next to the version.
+    #[test]
+    fn test_tag_pattern() -> eyre::Result<()> {
+        let dated = "v{new_version}-{utcnow:%Y-%m-%d}";
+        for (tag_name, glob, tag, version) in [
+            ("v{new_version}", "v*", "v2.1.4", Some(Some("2.1.4"))),
+            (
+                "{utcnow:%Y-%m-%d}-{new_version}+build",
+                "*-*+build",
+                "2026-12-25-2.1.4-rc.1+build",
+                Some(Some("2.1.4-rc.1")),
+            ),
+            (dated, "v*-*", "v2.1.4-2026-12-25", Some(Some("2.1.4"))),
+            (
+                dated,
+                "v*-*",
+                "v2.1.4-rc.1-2026-12-25",
+                Some(Some("2.1.4-rc.1")),
+            ),
+            ("v{new_major}.{new_minor}", "v*.*", "v2.1", Some(None)),
+            // Tags of something else
+            ("v{new_version}", "v*", "v2", None),
+            ("v{new_version}", "v*", "vnext", None),
+            ("v{new_version}", "v*", "venv-3.12.0", None),
+            (dated, "v*-*", "v2.1.4", None),
+            // No tag has one of these characters, but an environment variable can.
+            ("a[1]*-{new_version}", r"a\[1]\*-*", "a1-2.1.4", None),
+        ] {
+            for parse in [
+                r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(-rc\.(?P<rc>\d+))?",
+                r"(?x) ^ (?P<major>\d+) \. (?P<minor>\d+) \. (?P<patch>\d+) (-rc\.(?P<rc>\d+))? $",
+            ] {
+                let parse = regex::Regex::new(parse)?;
+                let pattern = TagPattern::new(&PythonFormatString::parse(tag_name)?, &parse)?;
+                sim_assert_eq!(pattern.glob, glob);
+                let found = pattern.tag_info(tag, 0).map(|tag| tag.current_version);
+                let found = found.as_ref().map(Option::as_deref);
+                sim_assert_eq!(found, version, "{tag} of {tag_name}");
+            }
+        }
+
+        // `serialize` can write more than `parse` reads.
+        let parse = regex::Regex::new(r"(?P<major>\d+)\.(?P<minor>\d+)")?;
+        let pattern = TagPattern::new(&PythonFormatString::parse("v{new_version}")?, &parse)?;
+        let found = pattern.tag_info("v1.2+b45", 0);
+        let version = found.and_then(|tag| tag.current_version);
+        sim_assert_eq!(version.as_deref(), Some("1.2+b45"));
         Ok(())
     }
 

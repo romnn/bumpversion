@@ -61,14 +61,15 @@ Three templates control the text of the commit and the tag:
 | `tag_name` | `v{new_version}` |
 | `tag_message` | `Bump version: {current_version} → {new_version}` |
 
-The templates accept different placeholders:
+The templates accept the placeholders listed in the
+[key reference]({{< ref "/docs/configuration/reference.md#placeholders" >}}), except the bare
+component names such as `{major}`, which exist only inside `serialize`.
 
-- **`message` and `tag_message`** accept the placeholders listed in the
-  [key reference]({{< ref "/docs/configuration/reference.md#placeholders" >}}), except the bare
-  component names such as `{major}`, which exist only inside `serialize`.
-- **`tag_name`** accepts only `{new_version}`. It is also used to find the latest existing tag, so
-  any other placeholder in it makes every command fail, `show` included. A date in a tag name is not
-  possible this way.
+`tag_name` is also used to find the latest release: the closest tag in the history of the current
+commit that the template can make. An environment variable in it, such as `{$PACKAGE}`, stands for its
+current value, and any other placeholder matches anything. The text in place of `{new_version}` is the
+version of that release, and a tag where `parse` finds none there, such as `v1` or `vnext`, is passed
+over.
 
 A commit subject in the Conventional Commits style is a one-line change:
 

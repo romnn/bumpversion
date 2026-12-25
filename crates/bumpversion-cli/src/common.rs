@@ -132,11 +132,11 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
     tracing::debug!(?revision, "current");
 
     let configured_version = &config.global.current_version;
-    let actual_version = tag.as_ref().map(|tag| &tag.current_version).cloned();
+    let actual_version = tag.as_ref().and_then(|tag| tag.current_version.as_ref());
 
     // if both versions are present, they should match
     if let Some((configured_version, actual_version)) =
-        configured_version.as_ref().zip(actual_version.as_ref())
+        configured_version.as_ref().zip(actual_version)
         && configured_version != actual_version
     {
         tracing::warn!(

@@ -12,7 +12,7 @@ pub type Env = HashMap<String, String>;
 /// The environment variables, with their names prefixed with `$`.
 ///
 /// A variable that is not valid UTF-8 cannot be used in a template and is left out.
-fn prefixed_env() -> impl Iterator<Item = (String, String)> {
+pub(crate) fn prefixed_env() -> impl Iterator<Item = (String, String)> {
     std::env::vars_os().filter_map(|(name, value)| {
         let name = name.into_string().ok()?;
         Some((format!("${name}"), value.into_string().ok()?))
@@ -40,12 +40,11 @@ fn base_context(
     .chain(prefixed_env())
     .chain([
         ("tool".to_string(), "git".to_string()),
-        ("commit_sha".to_string(), tag.commit_sha),
+        ("commit_sha".to_string(), revision.commit_sha),
         (
             "distance_to_latest_tag".to_string(),
             tag.distance_to_latest_tag.to_string(),
         ),
-        ("current_version".to_string(), tag.current_version),
         ("current_tag".to_string(), tag.current_tag),
         ("branch_name".to_string(), revision.branch_name),
         ("short_branch_name".to_string(), revision.short_branch_name),
@@ -53,7 +52,7 @@ fn base_context(
             "repository_root".to_string(),
             revision.repository_root.to_string_lossy().to_string(),
         ),
-        ("dirty".to_string(), tag.dirty.to_string()),
+        ("dirty".to_string(), revision.dirty.to_string()),
     ])
     .chain([
         ("#".to_string(), "#".to_string()),

@@ -13,6 +13,11 @@
 - **A `--no-` flag overrides the environment variable that enables the setting.** `--no-tag` used to lose against `BUMPVERSION_TAG=true`. `BUMPVERSION_TAG=false` now also overrides `tag = true` in the config, and so do the other variables that have a `--no-` counterpart.
 - **A bump updates the config file wherever it is in the repository, and only there.** A symlinked config used to stay at the old version in the release commit, as did one above the directory `--dir` names. A config outside the repository no longer fails a bump that commits.
 - **A new file that is named in both `[[files]]` and `additional_files` is committed.** The bump used to refuse it.
+- **Every command works when no release tag is in the history of the current commit.** They used to fail when the tags are on another branch or missing from a shallow clone, and without any tag when Git speaks another language than English.
+- **`tag_name` accepts the same placeholders as `message`.** One besides `{new_version}`, such as in `v{new_major}.{new_minor}`, used to stop every command.
+- **The version of the last release is what its tag has in place of `{new_version}`.** With a `parse` that starts with `^` or `(?x)`, it used to include the rest of the tag.
+- **A tag without a version, such as a `v1` that moves along with the releases, no longer counts as the last release.**
+- **`{commit_sha}` and `BVHOOK_COMMIT_SHA` are the commit alone.** On a clean tree, a line break used to follow it. They are now also set before the first release.
 - **An environment variable that is not valid UTF-8 no longer crashes every command.**
 - **An invalid date format in a template and output that cannot be printed are reported as errors.** They used to panic or to be ignored. A bump finishes before it reports that its output is incomplete.
 - **More mistakes in the config stop the bump before it rewrites a file.** These are a template that cannot be rendered, an invalid pattern in `additional_files` and a `tag_name` with a leading dash or with characters that git refs do not allow, such as a space.

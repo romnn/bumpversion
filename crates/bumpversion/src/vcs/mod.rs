@@ -12,24 +12,24 @@ use crate::f_string::PythonFormatString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
-/// Information about the latest VCS tag, including version and commit data.
+/// Information about the latest release tag.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TagInfo {
-    /// Whether the repository contains dirty files
-    pub dirty: bool,
-    /// The current commit SHA hash.
-    pub commit_sha: String,
     /// The distance to the latest tag.
     pub distance_to_latest_tag: usize,
     /// The current tag.
     pub current_tag: String,
-    /// The current version.
-    pub current_version: String,
+    /// The version in the current tag, or `None` if `tag_name` does not contain the version.
+    pub current_version: Option<String>,
 }
 
-/// Information about the current VCS revision (branch, repository root).
+/// Information about the current VCS revision.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RevisionInfo {
+    /// The current commit SHA hash.
+    pub commit_sha: String,
+    /// Whether the repository contains dirty files
+    pub dirty: bool,
     /// The name of the current branch.
     pub branch_name: String,
     /// The short branch name.
@@ -43,9 +43,9 @@ pub struct RevisionInfo {
 /// Combined container for both optional `TagInfo` and `RevisionInfo`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TagAndRevision {
-    /// The current tag information.
+    /// The latest release tag, if there is one in the history of the current commit.
     pub tag: Option<TagInfo>,
-    /// The latest revision.
+    /// The current revision, or `None` before the first commit.
     pub revision: Option<RevisionInfo>,
 }
 
@@ -136,7 +136,8 @@ pub trait VersionControlSystem {
     /// List files with uncommitted changes.
     fn dirty_files(&self) -> impl Future<Output = Result<Vec<PathBuf>, Self::Error>>;
 
-    /// Retrieve combined tag and revision metadata using the given templates.
+    /// Retrieve the current revision and the latest tag that the template `tag_name` can make of a
+    /// version that `parse_version_regex` reads.
     fn latest_tag_and_revision(
         &self,
         tag_name: &PythonFormatString,
