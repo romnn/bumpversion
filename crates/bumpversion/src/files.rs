@@ -524,6 +524,93 @@ fn absolute_pattern(pattern: &Path, base_dir: &Path) -> String {
     absolute.to_string_lossy().into_owned()
 }
 
+/// Return the `dirty` files that no pattern in `allow_dirty_files` matches.
+///
+/// The patterns are those of Python's `fnmatch`, as in bump-my-version, so `docs/*` allows
+/// everything below `docs`.
+#[must_use]
+pub fn disallowed_dirty_files(
+    mut dirty: Vec<PathBuf>,
+    allow_dirty_files: &[String],
+) -> Vec<PathBuf> {
+    // On Windows neither the case nor the kind of a separator tells two paths apart.
+    let normalize = |text: &str| -> Vec<char> {
+        if cfg!(windows) {
+            text.to_lowercase().replace('\\', "/").chars().collect()
+        } else {
+            text.chars().collect()
+        }
+    };
+    for pattern in allow_dirty_files {
+        let pattern = normalize(pattern);
+        dirty.retain(|file| !fnmatch(&pattern, &normalize(&file.to_string_lossy())));
+    }
+    dirty
+}
+
+/// Whether `name` matches `pattern`, as Python's `fnmatch` decides it.
+///
+/// A `*` also matches a `/`, and every pattern is valid, since a `[` that no `]` closes stands for
+/// itself.
+fn fnmatch(mut pattern: &[char], mut name: &[char]) -> bool {
+    // The pattern after the last `*`, and the part of the name it was last tried on.
+    let mut after_star: Option<(&[char], &[char])> = None;
+    loop {
+        match (pattern, name) {
+            (['*', rest @ ..], _) => {
+                after_star = Some((rest, name));
+                pattern = rest;
+                continue;
+            }
+            ([], []) => return true,
+            ([first, rest @ ..], [character, tail @ ..]) => {
+                let (matches, rest) = match first {
+                    '?' => (true, rest),
+                    '[' => match_set(rest, *character).unwrap_or((*character == '[', rest)),
+                    _ => (first == character, rest),
+                };
+                if matches {
+                    (pattern, name) = (rest, tail);
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        // The `*` takes one more character.
+        let Some((rest, [_, tail @ ..])) = after_star else {
+            return false;
+        };
+        after_star = Some((rest, tail));
+        (pattern, name) = (rest, tail);
+    }
+}
+
+/// Whether the set after a `[` holds `character`, and the pattern after its `]`, or `None` when no
+/// `]` closes it.
+fn match_set(pattern: &[char], character: char) -> Option<(bool, &[char])> {
+    let (negated, set) = match pattern {
+        ['!', set @ ..] => (true, set),
+        set => (false, set),
+    };
+    // A `]` in first place is a member.
+    let (_, end) = set
+        .iter()
+        .zip(0..)
+        .skip(1)
+        .find(|(member, _)| **member == ']')?;
+    let (mut members, rest) = set.split_at(end);
+    let mut found = false;
+    while let [first, others @ ..] = members {
+        let (last, others) = match others {
+            ['-', last, others @ ..] => (last, others),
+            others => (first, others),
+        };
+        found |= (first..=last).contains(&&character);
+        members = others;
+    }
+    Some((found != negated, rest.get(1..)?))
+}
+
 /// Check the patterns among the `additional_files` entries without expanding them.
 ///
 /// They are expanded after the pre-commit hooks, which may create matching files.
@@ -679,7 +766,7 @@ pub fn resolve_files(
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_additional_files;
+    use super::{disallowed_dirty_files, resolve_additional_files};
     use color_eyre::eyre;
     use similar_asserts::assert_eq as sim_assert_eq;
     use std::fs;
@@ -700,6 +787,27 @@ mod tests {
         }
         fs::write(root.join("Cargo.lock"), "lock")?;
         Ok((temp, root))
+    }
+
+    /// `allow_dirty_files` patterns match what Python's `fnmatch.fnmatchcase` matches.
+    #[test]
+    fn dirty_files_match_like_fnmatch() {
+        for (file, pattern, matches) in [
+            ("a.md", "./*", false),
+            ("docs/a/b.md", "docs/*", true),
+            ("docs/a.md", "docs/**.md", true),
+            ("docs", "docs/", false),
+            ("notes[1.md", "notes[1.md", true),
+            ("[]", "[]", true),
+            ("]", "[]]", true),
+            ("b-", "[!a][a-c-]", true),
+            ("a-", "[!a][a-c-]", false),
+            ("d", "[a-c]", false),
+            ("docs/a", "docs?a", true),
+        ] {
+            let left = disallowed_dirty_files(vec![file.into()], &[pattern.to_string()]);
+            sim_assert_eq!(left.is_empty(), matches, "{file} {pattern}");
+        }
     }
 
     /// `git add` does not descend into a directory matched by a wildcard, so the

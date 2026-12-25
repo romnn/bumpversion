@@ -237,6 +237,13 @@ pub fn as_string_array<'de>(value: &'de toml::Value<'de>) -> Result<Vec<String>,
         .collect())
 }
 
+/// Take a value or an array of values as format strings.
+fn as_format_string_array<'de>(
+    value: &'de toml::Value<'de>,
+) -> Result<Vec<PythonFormatString>, ParseError> {
+    as_array(value).into_iter().map(as_format_string).collect()
+}
+
 /// Treat non-arrays as a single-element array.
 #[inline]
 #[must_use]
@@ -488,16 +495,14 @@ fn parse_global_config(table: &mut ConfigTable<'_>) -> Result<GlobalConfig, Pars
     let regex = table.get("regex").map(as_bool).transpose()?;
 
     let allow_dirty = table.get("allow_dirty").map(as_bool).transpose()?;
+    let allow_dirty_files = table
+        .get("allow_dirty_files")
+        .map(as_string_array)
+        .transpose()?;
     let parse_version_pattern = table.get("parse").map(as_regex).transpose()?;
     let serialize_version_patterns = table
         .get("serialize")
-        .map(as_array)
-        .map(|patterns| {
-            patterns
-                .into_iter()
-                .map(as_format_string)
-                .collect::<Result<_, _>>()
-        })
+        .map(as_format_string_array)
         .transpose()?;
 
     let replace = table.get("replace").map(as_string).transpose()?;
@@ -515,6 +520,11 @@ fn parse_global_config(table: &mut ConfigTable<'_>) -> Result<GlobalConfig, Pars
         .get("sign_tag")
         .or(table.get("sign_tags"))
         .map(as_bool)
+        .transpose()?;
+    let push_tag = table.get("push_tag").map(as_bool).transpose()?;
+    let moveable_tags = table
+        .get("moveable_tags")
+        .map(as_format_string_array)
         .transpose()?;
     let tag_name = table.get("tag_name").map(as_format_string).transpose()?;
     let tag_message = table.get("tag_message").map(as_format_string).transpose()?;
@@ -553,6 +563,7 @@ fn parse_global_config(table: &mut ConfigTable<'_>) -> Result<GlobalConfig, Pars
 
     Ok(GlobalConfig {
         allow_dirty,
+        allow_dirty_files,
         current_version,
         parse_version_pattern,
         serialize_version_patterns,
@@ -567,6 +578,8 @@ fn parse_global_config(table: &mut ConfigTable<'_>) -> Result<GlobalConfig, Pars
         commit_all,
         tag,
         sign_tags,
+        push_tag,
+        moveable_tags,
         tag_name,
         tag_message,
         commit_message,
@@ -587,13 +600,7 @@ fn parse_file_config(table: &mut ConfigTable<'_>) -> Result<FileConfig, ParseErr
     let parse_version_pattern = table.get("parse").map(as_regex).transpose()?;
     let serialize_version_patterns = table
         .get("serialize")
-        .map(as_array)
-        .map(|patterns| {
-            patterns
-                .into_iter()
-                .map(as_format_string)
-                .collect::<Result<_, _>>()
-        })
+        .map(as_format_string_array)
         .transpose()?;
     let replace = table.get("replace").map(as_string).transpose()?;
     let ignore_missing_file = table
@@ -1867,8 +1874,11 @@ pub mod tests {
             &config.global,
             &GlobalConfig {
                 allow_dirty: Some(true),
+                allow_dirty_files: Some(vec![]),
                 tag: Some(true),
                 sign_tags: Some(false),
+                push_tag: Some(false),
+                moveable_tags: Some(vec![]),
                 search: Some(
                     [Value::Argument("current_version".to_string()),]
                         .into_iter()

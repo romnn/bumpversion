@@ -60,7 +60,10 @@ The keys take different paths:
 | `commit_all` | bool | `false` |
 | `tag` | bool | `false` |
 | `sign_tags` (alias `sign_tag`) | bool | `false` |
+| `push_tag` | bool | `false` |
+| `moveable_tags` | list of templates | `[]` |
 | `allow_dirty` | bool | The value of `commit_all` |
+| `allow_dirty_files` | list of glob patterns | `[]` |
 | `dry_run` | bool | `false` |
 | `message` (alias `commit_message`) | template | `Bump version: {current_version} → {new_version}` |
 | `tag_name` | template | `v{new_version}` |

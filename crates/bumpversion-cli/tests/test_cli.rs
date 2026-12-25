@@ -1390,6 +1390,59 @@ fn test_dirty_working_directory_is_reported_cleanly() -> eyre::Result<()> {
     Ok(())
 }
 
+/// Files that `allow_dirty_files` matches can have changes, whichever kind, and all others are
+/// listed.
+#[test]
+fn test_allow_dirty_files() -> eyre::Result<()> {
+    for (patterns, expected) in [
+        (r#""*""#, &[][..]),
+        (r#""docs/*", "*.md", "old name", "nöte""#, &[]),
+        (r#""docs/**", "**.md", "[no]*""#, &[]),
+        (r#""docs/*", "*.md", "nöte""#, &["old name"]),
+        (
+            r#""docs", "a.md""#,
+            &["CHANGELOG.md", "docs/a/b.md", "nöte", "old name"],
+        ),
+    ] {
+        let temp = armed_repo()?;
+        let dir = temp.path();
+        fs::create_dir_all(dir.join("docs/a"))?;
+        for name in ["CHANGELOG.md", "docs/a/b.md", "old name"] {
+            fs::write(dir.join(name), "before\n")?;
+        }
+        let config = formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+            allow_dirty_files = [{patterns}]
+            files = [{{ filename = "VERSION" }}]
+        "#};
+        fs::write(dir.join(".bumpversion.toml"), config)?;
+        git_commit_all(dir)?;
+
+        fs::write(dir.join("CHANGELOG.md"), "after\n")?;
+        fs::write(dir.join("docs/a/b.md"), "after\n")?;
+        git_stdout(dir, &["add", "docs"])?;
+        git_stdout(dir, &["mv", "old name", "nöte"])?;
+        fs::write(dir.join("untracked"), "")?;
+
+        let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["--color", "never", "patch"])
+            .output()?;
+        let stderr = String::from_utf8(output.stderr)?;
+        assert_eq!(output.status.success(), expected.is_empty(), "{stderr}");
+        let listed = stderr.lines().filter_map(|line| line.strip_prefix("  "));
+        let mut listed: Vec<String> = listed.map(|file| file.replace('\\', "/")).collect();
+        listed.sort();
+        assert_eq!(listed, expected, "{patterns}");
+        if !expected.is_empty() {
+            assert_untouched(dir)?;
+        }
+    }
+    Ok(())
+}
+
 /// An untracked config stops a bump that commits before it writes anything, and its dry run.
 #[test]
 fn test_untracked_config_stops_the_bump_before_it_writes() -> eyre::Result<()> {
@@ -1627,6 +1680,134 @@ fn test_hook_placeholders() -> eyre::Result<()> {
         .assert()
         .success();
     assert_eq!(read("notes-1.0.2.txt")?, "from 1.0.1\n");
+    Ok(())
+}
+
+/// The release tag is pushed if the config says so, and `moveable_tags` follow every release, also
+/// on the remote.
+#[test]
+fn test_push_and_move_tags() -> eyre::Result<()> {
+    let toml = |push_tag: bool, moveable_tags: &str| {
+        formatdoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.0.0"
+            commit = true
+            tag = true
+            push_tag = {push_tag}
+            moveable_tags = [{moveable_tags}]
+        "#}
+    };
+    let ini = indoc! {"
+        [bumpversion]
+        current_version = 1.0.0
+        commit = True
+        tag = True
+        push_tag = False
+        moveable_tags =
+            v{new_major}
+            latest
+    "};
+    let others = r#""v{new_major}", "latest""#;
+    let release_too = r#""v{new_major}", "latest", "v{new_version}""#;
+    let both = &["v1.0.1", "v1.0.2"][..];
+    for (name, config, pushed) in [
+        (".bumpversion.toml", toml(true, others), both),
+        (".bumpversion.toml", toml(true, release_too), both),
+        (".bumpversion.toml", toml(false, release_too), both),
+        (".bumpversion.cfg", ini.to_string(), &[]),
+    ] {
+        let temp = repo_with(name, &config)?;
+        let dir = temp.path();
+        git_commit_all(dir)?;
+        let origin = tempfile::tempdir()?;
+        git_stdout(origin.path(), &["init", "--bare"])?;
+        let url = origin.path().to_string_lossy();
+        git_stdout(dir, &["remote", "add", "origin", &url])?;
+
+        for version in ["v1.0.1", "v1.0.2"] {
+            let bump = |args: &[&str]| {
+                let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
+                cmd.current_dir(dir).args(["-v", "patch"]).args(args);
+                cmd.assert()
+                    .success()
+                    .stdout(predicate::str::contains("move = latest"))
+                    .stdout(predicate::str::contains("push = latest"));
+            };
+            let tags = git_stdout(dir, &["tag"])?;
+            let remote_tags = git_stdout(origin.path(), &["tag"])?;
+            bump(&["--dry-run"]);
+            assert_eq!(git_stdout(dir, &["tag"])?, tags);
+            assert_eq!(git_stdout(origin.path(), &["tag"])?, remote_tags);
+
+            bump(&[]);
+            let head = git_stdout(dir, &["rev-parse", "HEAD"])?;
+            for repo in [dir, origin.path()] {
+                for tag in ["v1", "latest"] {
+                    assert_eq!(git_stdout(repo, &["rev-parse", tag])?, head, "{name} {tag}");
+                }
+            }
+            let release = git_stdout(dir, &["rev-parse", &format!("{version}^{{commit}}")])?;
+            assert_eq!(release, head, "{name}");
+            // The release tag stays annotated, also where `moveable_tags` names it.
+            let kind = git_stdout(dir, &["cat-file", "-t", version])?;
+            assert_eq!(kind, "tag", "{name}");
+        }
+        let pushed_releases = git_stdout(origin.path(), &["tag", "--list", "v1.*"])?;
+        assert_eq!(pushed_releases, pushed.join("\n"), "{name}");
+    }
+    Ok(())
+}
+
+/// A failed push shows what git said and that the release itself is done.
+#[test]
+fn test_failed_push_says_what_is_left() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+            tag = true
+            push_tag = true
+        "#},
+    )?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+    git_stdout(dir, &["remote", "add", "origin", "./missing"])?;
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("with exit code 128"))
+        .stderr(predicate::str::contains("stderr:"))
+        .stderr(predicate::str::contains("Do not bump again."));
+    assert_eq!(git_stdout(dir, &["tag"])?, "v1.2.4");
+    Ok(())
+}
+
+/// Without a remote called `origin`, the tags are created and a warning says that none is pushed.
+#[test]
+fn test_push_without_origin() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+            tag = true
+            push_tag = true
+        "#},
+    )?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .arg("patch")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("no remote called origin"));
+    assert_eq!(git_stdout(dir, &["tag"])?, "v1.2.4");
     Ok(())
 }
 
@@ -2605,6 +2786,12 @@ fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
         ),
         (
             formatdoc! {r#"
+                moveable_tags = ["v{{new_major}}", "latest release"]
+                {version_file}"#},
+            r#"moveable_tags renders to "latest release""#,
+        ),
+        (
+            formatdoc! {r#"
                 additional_files = ["docs/*["]
                 {version_file}"#},
             "failed to resolve additional_files",
@@ -3446,8 +3633,8 @@ fn test_unsupported_keys_are_warnings() -> eyre::Result<()> {
     for (keys, unsupported) in [
         (["commit", "replace", "first_value"], &[][..]),
         (
-            ["moveable_tags", "key_path", "source"],
-            &["key_path", "moveable_tags", "source"],
+            ["allow_shell_hooks", "key_path", "source"],
+            &["allow_shell_hooks", "key_path", "source"],
         ),
     ] {
         for (name, config) in configs_with_keys(keys) {

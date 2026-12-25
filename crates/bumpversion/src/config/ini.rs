@@ -382,6 +382,7 @@ fn parse_global_config(value: &mut ConfigSection<'_>) -> Result<GlobalSection, P
     let regex = get_optional_bool(value, "regex")?;
 
     let allow_dirty = get_optional_bool(value, "allow_dirty")?;
+    let allow_dirty_files = get_optional_string_array(value, "allow_dirty_files");
     let parse_version_pattern = get_option(value, "parse").map(as_regex).transpose()?;
 
     let serialize_version_patterns = get_optional_format_strings(value, "serialize")?;
@@ -399,6 +400,8 @@ fn parse_global_config(value: &mut ConfigSection<'_>) -> Result<GlobalSection, P
         .as_ref()
         .map(as_bool)
         .transpose()?;
+    let push_tag = get_optional_bool(value, "push_tag")?;
+    let moveable_tags = get_optional_format_strings(value, "moveable_tags")?;
     let tag_name = get_option(value, "tag_name")
         .map(as_format_string)
         .transpose()?;
@@ -422,6 +425,7 @@ fn parse_global_config(value: &mut ConfigSection<'_>) -> Result<GlobalSection, P
         current_version_span,
         config: GlobalConfig {
             allow_dirty,
+            allow_dirty_files,
             current_version,
             parse_version_pattern,
             serialize_version_patterns,
@@ -436,6 +440,8 @@ fn parse_global_config(value: &mut ConfigSection<'_>) -> Result<GlobalSection, P
             commit_all,
             tag,
             sign_tags,
+            push_tag,
+            moveable_tags,
             tag_name,
             tag_message,
             commit_message,

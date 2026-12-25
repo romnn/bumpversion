@@ -14,6 +14,8 @@ A bump runs in stages, and where it fails decides what is left behind:
   [the commit](#the-commit-fails-the-changes-are-staged) fails:** the rewritten files stay in the
   working tree. [Finish the release](#finishing-the-release-with-finalize) with `finalize`, or
   [undo the rewrites](#undoing-the-rewrites).
+- **[Pushing a tag fails](#pushing-a-tag-fails-the-release-is-local):** the commit and every tag exist.
+  Push the tags by hand.
 - **[A post-commit hook fails](#a-post-commit-hook-fails-nothing-is-rolled-back):** the commit and
   tag stay. Run the failed step by hand.
 - **[The bump worked, but was the wrong one](#undoing-a-bump-that-worked):** remove the tag and the
@@ -59,6 +61,13 @@ command and its output:
 Here the rewritten files are already staged, so `git status --short` shows `M` in the first column.
 Fix the cause, then [finish the release](#finishing-the-release-with-finalize) or
 [undo the rewrites](#undoing-the-rewrites).
+
+## Pushing a tag fails: the release is local
+
+With `push_tag` or `moveable_tags`, the tags are pushed after the commit and all tags are made. If git
+cannot push one, the run stops before the post-commit hooks. The error shows the command and what git
+said. Do not bump again. Fix the cause, run the `git push` for the tags that are missing on the remote,
+and run the post-commit hooks by hand.
 
 ## A post-commit hook fails: nothing is rolled back
 

@@ -7,6 +7,8 @@ use std::path::PathBuf;
 pub struct GlobalConfig {
     /// Don't abort if working directory is dirty
     pub allow_dirty: Option<bool>,
+    /// Glob patterns of the files that can have uncommitted changes in any case
+    pub allow_dirty_files: Option<Vec<String>>,
     /// Version that needs to be updated
     pub current_version: Option<String>,
     /// Regex parsing the version string
@@ -39,6 +41,10 @@ pub struct GlobalConfig {
     pub tag: Option<bool>,
     /// Sign tags if created
     pub sign_tags: Option<bool>,
+    /// Push the tag to `origin`
+    pub push_tag: Option<bool>,
+    /// Names of tags to move to every release, and to push
+    pub moveable_tags: Option<Vec<PythonFormatString>>,
     /// Tag name (only works with --tag)
     pub tag_name: Option<PythonFormatString>,
     /// Tag message
@@ -71,6 +77,8 @@ pub struct GlobalConfig {
 pub struct GlobalConfigFinalized {
     /// Don't abort if working directory is dirty
     pub allow_dirty: bool,
+    /// Glob patterns of the files that can have uncommitted changes in any case
+    pub allow_dirty_files: Vec<String>,
     /// Version that needs to be updated
     pub current_version: Option<String>,
     /// Regex parsing the version string
@@ -95,6 +103,10 @@ pub struct GlobalConfigFinalized {
     pub tag: bool,
     /// Sign tags if created
     pub sign_tags: bool,
+    /// Push the tag to `origin`
+    pub push_tag: bool,
+    /// Names of tags to move to every release, and to push
+    pub moveable_tags: Vec<PythonFormatString>,
     /// Tag name (only works with --tag)
     pub tag_name: PythonFormatString,
     /// Tag message
@@ -129,6 +141,7 @@ impl GlobalConfig {
     pub fn empty() -> Self {
         Self {
             allow_dirty: None,
+            allow_dirty_files: None,
             current_version: None,
             parse_version_pattern: None,
             serialize_version_patterns: None,
@@ -143,6 +156,8 @@ impl GlobalConfig {
             commit_all: None,
             tag: None,
             sign_tags: None,
+            push_tag: None,
+            moveable_tags: None,
             tag_name: None,
             tag_message: None,
             commit_message: None,
@@ -182,6 +197,7 @@ impl Default for GlobalConfigFinalized {
         ]);
         Self {
             allow_dirty: false,
+            allow_dirty_files: vec![],
             current_version: None,
             parse_version_pattern: file_config.parse_version_pattern,
             serialize_version_patterns: file_config.serialize_version_patterns,
@@ -193,6 +209,8 @@ impl Default for GlobalConfigFinalized {
             commit_all: false,
             tag: false,
             sign_tags: false,
+            push_tag: false,
+            moveable_tags: vec![],
             tag_name,
             tag_message,
             commit_message,
@@ -213,6 +231,7 @@ impl Default for GlobalConfig {
         let file_config = super::file::FileConfig::default();
         Self {
             allow_dirty: Some(default.allow_dirty),
+            allow_dirty_files: Some(default.allow_dirty_files),
             current_version: default.current_version,
             parse_version_pattern: Some(default.parse_version_pattern),
             serialize_version_patterns: Some(default.serialize_version_patterns),
@@ -227,6 +246,8 @@ impl Default for GlobalConfig {
             commit_all: Some(default.commit_all),
             tag: Some(default.tag),
             sign_tags: Some(default.sign_tags),
+            push_tag: Some(default.push_tag),
+            moveable_tags: Some(default.moveable_tags),
             tag_name: Some(default.tag_name),
             tag_message: Some(default.tag_message),
             commit_message: Some(default.commit_message),
@@ -252,6 +273,7 @@ impl GlobalConfig {
         GlobalConfigFinalized {
             // `commit_all` allows a dirty tree, unless `allow_dirty` is set to say otherwise.
             allow_dirty: self.allow_dirty.unwrap_or(commit_all),
+            allow_dirty_files: self.allow_dirty_files.unwrap_or(default.allow_dirty_files),
             current_version: self.current_version.or(default.current_version),
             parse_version_pattern: self
                 .parse_version_pattern
@@ -273,6 +295,8 @@ impl GlobalConfig {
             commit_all,
             tag: self.tag.unwrap_or(default.tag),
             sign_tags: self.sign_tags.unwrap_or(default.sign_tags),
+            push_tag: self.push_tag.unwrap_or(default.push_tag),
+            moveable_tags: self.moveable_tags.unwrap_or(default.moveable_tags),
             tag_name: self.tag_name.unwrap_or(default.tag_name),
             tag_message: self.tag_message.unwrap_or(default.tag_message),
             commit_message: self.commit_message.unwrap_or(default.commit_message),
@@ -290,6 +314,8 @@ impl GlobalConfig {
 impl<'a> super::MergeWith<&'a GlobalConfig> for GlobalConfig {
     fn merge_with(&mut self, other: &'a GlobalConfig) {
         self.allow_dirty.merge_with(other.allow_dirty.as_ref());
+        self.allow_dirty_files
+            .merge_with(other.allow_dirty_files.as_ref());
         self.current_version
             .merge_with(other.current_version.as_ref());
         self.parse_version_pattern
@@ -310,6 +336,8 @@ impl<'a> super::MergeWith<&'a GlobalConfig> for GlobalConfig {
         self.commit_all.merge_with(other.commit_all.as_ref());
         self.tag.merge_with(other.tag.as_ref());
         self.sign_tags.merge_with(other.sign_tags.as_ref());
+        self.push_tag.merge_with(other.push_tag.as_ref());
+        self.moveable_tags.merge_with(other.moveable_tags.as_ref());
         self.tag_name.merge_with(other.tag_name.as_ref());
         self.tag_message.merge_with(other.tag_message.as_ref());
         self.commit_message
