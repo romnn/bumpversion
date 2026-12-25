@@ -1535,6 +1535,55 @@ fn test_hook_sees_the_tag_being_created() -> eyre::Result<()> {
     Ok(())
 }
 
+/// Every stage gets the placeholders of the versions it knows, and the report shows the command as
+/// it runs.
+#[test]
+fn test_hook_placeholders() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.0.0"
+            commit = true
+            tag = true
+            message = "from {short_commit_sha}"
+            setup_hooks = ['echo {current_version} {current_patch} {new_version} > setup.txt']
+            pre_commit_hooks = ["echo 'from {current_version}' > notes-{new_version}.txt"]
+            post_commit_hooks = ['echo {current_patch} {new_patch} $BVHOOK_NEW_TAG $BVHOOK_SHORT_COMMIT_SHA > post.txt']
+        "#},
+    )?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+    let commit = git_stdout(dir, &["rev-parse", "--short=7", "HEAD"])?;
+
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["-v", "patch"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "echo 'from 1.0.0' > notes-1.0.1.txt",
+        ));
+
+    let read = |name: &str| fs::read_to_string(dir.join(name));
+    assert_eq!(read("setup.txt")?, "1.0.0 0 {new_version}\n");
+    assert_eq!(read("notes-1.0.1.txt")?, "from 1.0.0\n");
+    assert_eq!(read("post.txt")?, format!("0 1 v1.0.1 {commit}\n"));
+    let subject = git_stdout(dir, &["log", "-1", "--format=%s"])?;
+    assert_eq!(subject, format!("from {commit}"));
+
+    // `finalize` finds the new version in the config, and the current one in the last tag.
+    let config = read(".bumpversion.toml")?.replace("1.0.1", "1.0.2");
+    fs::write(dir.join(".bumpversion.toml"), config)?;
+    Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(["--allow-dirty", "finalize"])
+        .assert()
+        .success();
+    assert_eq!(read("notes-1.0.2.txt")?, "from 1.0.1\n");
+    Ok(())
+}
+
 #[test]
 fn test_show_current_version() -> eyre::Result<()> {
     // We need to run this in a context with a valid config
@@ -2513,6 +2562,13 @@ fn test_invalid_settings_stop_the_bump_before_it_writes() -> eyre::Result<()> {
                 additional_files = ["docs/*["]
                 {version_file}"#},
             "failed to resolve additional_files",
+        ),
+        (
+            formatdoc! {r#"
+                serialize = ["{{major}}.{{minor}}.{{patch}}(final)"]
+                post_commit_hooks = ["echo {{new_version}}"]
+                {version_file}"#},
+            r#"a hook command cannot take "1.2.4(final)" for `{new_version}`"#,
         ),
         // The second file fails, after the first one was read without a problem.
         (

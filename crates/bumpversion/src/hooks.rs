@@ -10,6 +10,7 @@ use crate::{
 use async_process::Command;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::LazyLock;
 
 /// Prefix applied to environment variables for hook scripts.
 pub const ENV_PREFIX: &str = "BVHOOK_";
@@ -35,6 +36,10 @@ fn vcs_env(tag_and_revision: &TagAndRevision) -> impl Iterator<Item = (String, S
     let tag = tag.clone().unwrap_or_default();
     let revision = revision.clone().unwrap_or_default();
     vec![
+        (
+            format!("{ENV_PREFIX}SHORT_COMMIT_SHA"),
+            revision.short_commit_sha().to_string(),
+        ),
         (format!("{ENV_PREFIX}COMMIT_SHA"), revision.commit_sha),
         (
             format!("{ENV_PREFIX}DISTANCE_TO_LATEST_TAG"),
@@ -74,6 +79,7 @@ fn new_version_env<'a>(
     new_version_serialized: &str,
     tag: Option<&str>,
 ) -> impl Iterator<Item = (String, String)> + use<'a> {
+    let tag = tag.unwrap_or_default();
     vec![
         (
             format!("{ENV_PREFIX}NEW_VERSION"),
@@ -82,10 +88,8 @@ fn new_version_env<'a>(
         // The tag the bump is about to create, rendered from `tag_name`. Empty when
         // tagging is disabled — a hook that needs a name regardless should build one
         // from `NEW_VERSION`.
-        (
-            format!("{ENV_PREFIX}NEW_VERSION_TAG"),
-            tag.unwrap_or_default().to_string(),
-        ),
+        (format!("{ENV_PREFIX}NEW_TAG"), tag.to_string()),
+        (format!("{ENV_PREFIX}NEW_VERSION_TAG"), tag.to_string()),
     ]
     .into_iter()
 }
@@ -123,6 +127,67 @@ fn pre_and_post_commit_hook_env<'a>(
         .chain(new_version_env(new_version_serialized, new_version_tag))
 }
 
+/// A placeholder in a hook command cannot be filled in.
+#[derive(thiserror::Error, Debug)]
+#[error(
+    "a hook command cannot take {value:?} for `{{{name}}}`, because the shell gives one of its \
+     characters a meaning, so use a `{ENV_PREFIX}` variable instead"
+)]
+pub struct UnsafeValue {
+    /// The name of the placeholder.
+    name: String,
+    /// The value that it stands for.
+    value: String,
+}
+
+/// Fill the versions in `context` into hook commands, such as `{new_version}` or `{current_major}`.
+///
+/// Other braces are the command's own, and so is a shell variable such as `${new_version}`.
+///
+/// # Errors
+///
+/// Returns [`UnsafeValue`] for a value that is not plain text to the shell.
+/// How to quote it would depend on the quotes and substitutions around the placeholder.
+pub(crate) fn fill_in(
+    hooks: &[String],
+    context: &HashMap<String, String>,
+) -> Result<Vec<String>, UnsafeValue> {
+    #[expect(
+        clippy::expect_used,
+        reason = "static regex is a compile-time literal and known to be valid"
+    )]
+    static PLACEHOLDER: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\$?\{((?:current|new)_\w+)\}")
+            .expect("static placeholder regex must be valid")
+    });
+    let fill_in = |hook: &String| {
+        let mut refused = None;
+        let filled = PLACEHOLDER.replace_all(hook, |found: &regex::Captures<'_>| {
+            let (text, [name]) = found.extract();
+            let Some(value) = context.get(name).filter(|_| !text.starts_with('$')) else {
+                return text.to_string();
+            };
+            if !is_plain_text(value) {
+                let (name, value) = (name.to_string(), value.clone());
+                refused = Some(UnsafeValue { name, value });
+            }
+            value.clone()
+        });
+        let filled = filled.into_owned();
+        refused.map_or(Ok(filled), Err)
+    };
+    hooks.iter().map(fill_in).collect()
+}
+
+/// Whether the shell reads `value` as it is, in and outside of quotes.
+///
+/// Version schemes use letters, digits and these characters.
+fn is_plain_text(value: &str) -> bool {
+    value
+        .chars()
+        .all(|character| character.is_alphanumeric() || "._-+~!:^/@=,%".contains(character))
+}
+
 impl<VCS, L> crate::BumpVersion<VCS, L>
 where
     VCS: crate::vcs::VersionControlSystem,
@@ -134,11 +199,11 @@ where
     /// When one of the user-provided setup hooks exits with a non-zero exit code.
     pub async fn run_setup_hooks(
         &self,
+        setup_hooks: &[String],
         current_version: Option<&Version>,
     ) -> Result<(), CommandError> {
         let env = setup_hook_env(&self.tag_and_revision, current_version);
 
-        let setup_hooks = &self.config.global.setup_hooks;
         self.logger.log_hooks("setup", setup_hooks);
 
         run_hooks(
@@ -156,6 +221,7 @@ where
     /// When one of the user-provided pre-commit hooks exits with a non-zero exit code.
     pub async fn run_pre_commit_hooks(
         &self,
+        pre_commit_hooks: &[String],
         current_version: Option<&Version>,
         new_version: Option<&Version>,
         new_version_serialized: &str,
@@ -169,7 +235,6 @@ where
             new_version_tag,
         );
 
-        let pre_commit_hooks = &self.config.global.pre_commit_hooks;
         self.logger.log_hooks("pre-commit", pre_commit_hooks);
 
         run_hooks(
@@ -187,6 +252,7 @@ where
     /// When one of the user-provided post-commit hooks exits with a non-zero exit code.
     pub async fn run_post_commit_hooks(
         &self,
+        post_commit_hooks: &[String],
         current_version: Option<&Version>,
         new_version: Option<&Version>,
         new_version_serialized: &str,
@@ -200,7 +266,6 @@ where
             new_version_tag,
         );
 
-        let post_commit_hooks = &self.config.global.post_commit_hooks;
         self.logger.log_hooks("post-commit", post_commit_hooks);
 
         run_hooks(
@@ -259,145 +324,37 @@ async fn run_hooks(
 
 #[cfg(test)]
 mod tests {
-    // def assert_os_environ_items_included(result_env: dict) -> None:
-    //     """Assert that the OS environment variables are in the result."""
-    //     for var, value in os.environ.items():
-    //         assert var in result_env
-    //         assert result_env[var] == value
-    //
-    //
-    // def assert_scm_info_included(result_env: dict):
-    //     """Assert the SCM information is included in the result."""
-    //     assert f"{PREFIX}COMMIT_SHA" in result_env
-    //     assert f"{PREFIX}DISTANCE_TO_LATEST_TAG" in result_env
-    //     assert f"{PREFIX}IS_DIRTY" in result_env
-    //     assert f"{PREFIX}BRANCH_NAME" in result_env
-    //     assert f"{PREFIX}SHORT_BRANCH_NAME" in result_env
-    //     assert f"{PREFIX}CURRENT_VERSION" in result_env
-    //     assert f"{PREFIX}CURRENT_TAG" in result_env
-    //
-    //
-    // def assert_current_version_info_included(result_env: dict):
-    //     """Assert the current version information is included in the result."""
-    //     assert f"{PREFIX}CURRENT_MAJOR" in result_env
-    //     assert f"{PREFIX}CURRENT_MINOR" in result_env
-    //     assert f"{PREFIX}CURRENT_PATCH" in result_env
-    //
-    //
-    // def assert_new_version_info_included(result_env: dict):
-    //     """Assert the new version information is included in the result."""
-    //     assert f"{PREFIX}NEW_MAJOR" in result_env
-    //     assert f"{PREFIX}NEW_MINOR" in result_env
-    //     assert f"{PREFIX}NEW_PATCH" in result_env
-    //     assert f"{PREFIX}NEW_VERSION" in result_env
-    //     assert f"{PREFIX}NEW_VERSION_TAG" in result_env
-    //
-    //
-    // def test_scm_env_returns_correct_info(git_repo: Path):
-    //     """Should return information about the latest tag."""
-    //     readme = git_repo.joinpath("readme.md")
-    //     readme.touch()
-    //     tag_prefix = "v"
-    //     overrides = {"current_version": "0.1.0", "commit": True, "tag": True, "tag_name": f"{tag_prefix}{{new_version}}"}
-    //
-    //     with inside_dir(git_repo):
-    //         # Add a file and tag
-    //         subprocess.run(["git", "add", "readme.md"])
-    //         subprocess.run(["git", "commit", "-m", "first"])
-    //         subprocess.run(["git", "tag", f"{tag_prefix}0.1.0"])
-    //         conf, _, _ = get_config_data(overrides)
-    //
-    //     result = scm_env(conf)
-    //     assert result[f"{PREFIX}BRANCH_NAME"] == "master"
-    //     assert len(result[f"{PREFIX}COMMIT_SHA"]) == 40
-    //     assert result[f"{PREFIX}CURRENT_TAG"] == "v0.1.0"
-    //     assert result[f"{PREFIX}CURRENT_VERSION"] == "0.1.0"
-    //     assert result[f"{PREFIX}DISTANCE_TO_LATEST_TAG"] == "0"
-    //     assert result[f"{PREFIX}IS_DIRTY"] == "False"
-    //     assert result[f"{PREFIX}SHORT_BRANCH_NAME"] == "master"
-    //
-    //
-    // class MockDatetime(datetime.datetime):
-    //     @classmethod
-    //     def now(cls, tz=None):
-    //         return cls(2022, 2, 1, 17) if tz else cls(2022, 2, 1, 12)
-    //
-    //
-    // class TestBaseEnv:
-    //     """Tests for base_env function."""
-    //
-    //     def test_includes_now_and_utcnow(self, mocker):
-    //         """The output includes NOW and UTCNOW."""
-    //         mocker.patch("datetime.datetime", new=MockDatetime)
-    //         config, _, _ = get_config_data({"current_version": "0.1.0"})
-    //         result_env = base_env(config)
-    //
-    //         assert f"{PREFIX}NOW" in result_env
-    //         assert f"{PREFIX}UTCNOW" in result_env
-    //         assert result_env[f"{PREFIX}NOW"] == "2022-02-01T12:00:00"
-    //         assert result_env[f"{PREFIX}UTCNOW"] == "2022-02-01T17:00:00"
-    //
-    //     def test_includes_os_environ(self):
-    //         """The output includes the current process' environment."""
-    //         config, _, _ = get_config_data({"current_version": "0.1.0"})
-    //         result_env = base_env(config)
-    //
-    //         assert_os_environ_items_included(result_env)
-    //
-    //     def test_includes_scm_info(self):
-    //         """The output includes SCM information."""
-    //         config, _, _ = get_config_data({"current_version": "0.1.0"})
-    //         result_env = base_env(config)
-    //
-    //         assert_scm_info_included(result_env)
-    //
-    //
+    use similar_asserts::assert_eq as sim_assert_eq;
 
-    /// The `version_env` for a version should include all its parts"""
+    /// Only a placeholder that names a version is filled in, and only with plain text.
     #[test]
-    fn test_current_version_env_includes_correct_info() {
-        // config, _, current_version = get_config_data(
-        //     {"current_version": "0.1.0", "parse": r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)"}
-        // )
-        // let current_version = Version::from_components([("")]);
-        // let env = super::version_env(Some(current_version), "CURRENT_")
-
-        // assert result[f"{PREFIX}CURRENT_MAJOR"] == "0"
-        // assert result[f"{PREFIX}CURRENT_MINOR"] == "1"
-        // assert result[f"{PREFIX}CURRENT_PATCH"] == "0"
+    fn test_fill_in() {
+        let context = [
+            ("new_version", "1!2.0.1~rc1+b-7"),
+            ("new_label", "rc 1"),
+            ("branch_name", "main"),
+        ];
+        let context = context.map(|(name, value)| (name.to_string(), value.to_string()));
+        for (hook, expected) in [
+            ("tag {new_version}", Some("tag 1!2.0.1~rc1+b-7")),
+            (
+                r#"sed "s/X/{new_version}/" '{new_version}'"#,
+                Some(r#"sed "s/X/1!2.0.1~rc1+b-7/" '1!2.0.1~rc1+b-7'"#),
+            ),
+            ("echo {new_label} {new_version}", None),
+            (
+                "echo {new_major} {branch_name} {}",
+                Some("echo {new_major} {branch_name} {}"),
+            ),
+            ("awk '{print $1}'", Some("awk '{print $1}'")),
+            (
+                "echo ${new_version} ${new_label}",
+                Some("echo ${new_version} ${new_label}"),
+            ),
+        ] {
+            let filled = super::fill_in(&[hook.to_string()], &context.clone().into());
+            let expected = expected.map(|hook| vec![hook.to_string()]);
+            sim_assert_eq!(filled.ok(), expected, "{hook}");
+        }
     }
-
-    // def test_new_version_env_includes_correct_info():
-    //     """The new_version_env should return the serialized version and tag name."""
-    //
-    //     config, _, current_version = get_config_data(
-    //         {"current_version": "0.1.0", "parse": r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)"}
-    //     )
-    //     new_version = current_version.bump("minor")
-    //     result = new_version_env(config, current_version, new_version)
-    //
-    //     assert result[f"{PREFIX}NEW_VERSION"] == "0.2.0"
-    //     assert result[f"{PREFIX}NEW_VERSION_TAG"] == "v0.2.0"
-    //
-    //
-    // def test_get_setup_hook_env_includes_correct_info():
-    //     """The setup hook environment should contain specific information."""
-    //     config, _, current_version = get_config_data({"current_version": "0.1.0"})
-    //     result_env = get_setup_hook_env(config, current_version)
-    //
-    //     assert_os_environ_items_included(result_env)
-    //     assert_scm_info_included(result_env)
-    //     assert_current_version_info_included(result_env)
-    //
-    //
-    // def test_get_pre_commit_hook_env_includes_correct_info():
-    //     """The pre-commit hook environment should contain specific information."""
-    //     config, _, current_version = get_config_data({"current_version": "0.1.0"})
-    //     new_version = current_version.bump("minor")
-    //     result_env = get_pre_commit_hook_env(config, current_version, new_version)
-    //
-    //     assert_os_environ_items_included(result_env)
-    //     assert_scm_info_included(result_env)
-    //     assert_current_version_info_included(result_env)
-    //     assert_new_version_info_included(result_env)
 }

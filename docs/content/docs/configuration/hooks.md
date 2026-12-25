@@ -65,6 +65,20 @@ is not staged, unless git tracks it and `commit_all` is on.
 starting a build. A failure aborts the run, but it cannot undo the commit and the tag. See
 [Recovering from a failed bump]({{< ref "/docs/recovering.md" >}}).
 
+## Placeholders
+
+`bumpversion` fills these placeholders into a hook command:
+
+| Placeholder | Value |
+| --- | --- |
+| `{current_version}`, `{current_<part>}` | The version before the bump and its components, such as `{current_major}`. |
+| `{current_tag}` | The most recent tag before the bump. |
+| `{new_version}`, `{new_<part>}` | The new version and its components. Not in setup hooks, which run before the new version is computed. |
+
+Any other braces are left to the command, as in `awk '{print $1}'` or `${VAR}`. If a value has a
+character with a meaning in the shell, such as a space or a quote, the bump stops before it writes
+anything. Use one of the variables below then, as in `"$BVHOOK_NEW_VERSION"`.
+
 ## Environment
 
 Hooks inherit the environment of `bumpversion`, plus these `BVHOOK_*` variables:
@@ -74,6 +88,7 @@ Hooks inherit the environment of `bumpversion`, plus these `BVHOOK_*` variables:
 | `BVHOOK_NOW` | The local time, in RFC 3339. |
 | `BVHOOK_UTCNOW` | The UTC time, in RFC 3339. |
 | `BVHOOK_COMMIT_SHA` | The commit `HEAD` pointed to before the bump, not the release commit. Empty before the first commit. |
+| `BVHOOK_SHORT_COMMIT_SHA` | The first seven characters of `BVHOOK_COMMIT_SHA`. |
 | `BVHOOK_DISTANCE_TO_LATEST_TAG` | The number of commits since the most recent tag. |
 | `BVHOOK_IS_DIRTY` | `true` or `false`. |
 | `BVHOOK_CURRENT_VERSION` | The version in the latest release tag before the bump, which can differ from the config's `current_version`. Empty when there is no release tag, or when `tag_name` does not contain `{new_version}`. |
@@ -88,7 +103,8 @@ Hooks inherit the environment of `bumpversion`, plus these `BVHOOK_*` variables:
 | --- | --- |
 | `BVHOOK_NEW_VERSION` | The new version. |
 | `BVHOOK_NEW_<PART>` | One per component, such as `BVHOOK_NEW_MAJOR`. |
-| `BVHOOK_NEW_VERSION_TAG` | The tag the bump creates, rendered from `tag_name`. Empty when `tag` is off. |
+| `BVHOOK_NEW_TAG` | The tag the bump creates, rendered from `tag_name`. Empty when `tag` is off. |
+| `BVHOOK_NEW_VERSION_TAG` | The same as `BVHOOK_NEW_TAG`. |
 
 Setup hooks do not get the `NEW_*` variables, because the new version is not computed yet.
 

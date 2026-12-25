@@ -138,6 +138,7 @@ Inside a `serialize` pattern, the bare component names are available too: `{majo
 | --- | --- |
 | `{tool}` | Always `git`. |
 | `{commit_sha}` | The current commit. |
+| `{short_commit_sha}` | The first seven characters of the current commit. |
 | `{distance_to_latest_tag}` | The number of commits since the most recent tag. |
 | `{current_tag}` | The most recent tag. |
 | `{branch_name}` | The current branch. |

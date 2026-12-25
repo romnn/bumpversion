@@ -40,6 +40,14 @@ pub struct RevisionInfo {
     pub repository_root: PathBuf,
 }
 
+impl RevisionInfo {
+    /// Returns the first seven characters of the commit SHA hash.
+    #[must_use]
+    pub fn short_commit_sha(&self) -> &str {
+        self.commit_sha.get(..7).unwrap_or(&self.commit_sha)
+    }
+}
+
 /// Combined container for both optional `TagInfo` and `RevisionInfo`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TagAndRevision {

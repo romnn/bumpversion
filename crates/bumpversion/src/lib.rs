@@ -239,6 +239,9 @@ where
     /// The current or the new version does not match the `parse` pattern.
     #[error(transparent)]
     InvalidVersion(#[from] version::InvalidVersion),
+    /// A version cannot be filled into a hook command.
+    #[error(transparent)]
+    HookPlaceholder(#[from] hooks::UnsafeValue),
     /// A configured setup hook failed.
     #[error("setup hook failed")]
     SetupHook(#[source] command::Error),
@@ -299,7 +302,7 @@ where
     Tag(#[source] VCS::Error),
 }
 
-/// The commit and the tag of a release.
+/// The commit and the tag of a release, and the hooks around them.
 ///
 /// They are rendered before the first write, so a template that cannot be rendered does not stop
 /// the bump halfway.
@@ -309,6 +312,8 @@ struct Release {
     commit: Option<ReleaseCommit>,
     /// The tag, unless the config disables it.
     tag: Option<ReleaseTag>,
+    pre_commit_hooks: Vec<String>,
+    post_commit_hooks: Vec<String>,
 }
 
 impl Release {
@@ -460,7 +465,12 @@ where
         } else {
             None
         };
-        Ok(Release { commit, tag })
+        Ok(Release {
+            commit,
+            tag,
+            pre_commit_hooks: hooks::fill_in(&global.pre_commit_hooks, context)?,
+            post_commit_hooks: hooks::fill_in(&global.post_commit_hooks, context)?,
+        })
     }
 
     async fn apply_version_bump(
@@ -537,6 +547,7 @@ where
         }
 
         self.run_pre_commit_hooks(
+            &release.pre_commit_hooks,
             Some(&current_version),
             Some(&new_version),
             &new_version_serialized,
@@ -558,6 +569,7 @@ where
         .await?;
 
         self.run_post_commit_hooks(
+            &release.post_commit_hooks,
             Some(&current_version),
             Some(&new_version),
             &new_version_serialized,
@@ -613,7 +625,17 @@ where
             ),
         );
 
-        self.run_setup_hooks(Some(&current_version))
+        let ctx_without_new_version: HashMap<String, String> = context::get_context(
+            Some(&self.tag_and_revision),
+            Some(&current_version),
+            None,
+            Some(current_version_serialized),
+            None,
+        )
+        .collect();
+        let setup_hooks =
+            hooks::fill_in(&self.config.global.setup_hooks, &ctx_without_new_version)?;
+        self.run_setup_hooks(&setup_hooks, Some(&current_version))
             .await
             .map_err(BumpError::SetupHook)?;
 
@@ -632,15 +654,6 @@ where
         };
 
         tracing::info!(new_version = new_version.to_string(), "next version");
-
-        let ctx_without_new_version: HashMap<String, String> = context::get_context(
-            Some(&self.tag_and_revision),
-            Some(&current_version),
-            None,
-            Some(current_version_serialized),
-            None,
-        )
-        .collect();
 
         let serialize_version_patterns = &self.config.global.serialize_version_patterns;
         let new_version_serialized =
@@ -725,6 +738,7 @@ where
             .map_err(files::ReplaceVersionError::from)?;
 
         self.run_pre_commit_hooks(
+            &release.pre_commit_hooks,
             Some(&current_version),
             Some(&new_version),
             new_version_serialized,
@@ -744,6 +758,7 @@ where
         .await?;
 
         self.run_post_commit_hooks(
+            &release.post_commit_hooks,
             Some(&current_version),
             Some(&new_version),
             new_version_serialized,
