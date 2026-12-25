@@ -964,10 +964,9 @@ mod tests {
 
         let printer = BufferedPrinter::default();
         let file_id = printer.add_source_file("pyproject.toml".to_string(), toml.to_string());
-        let strict = true;
         let mut diagnostics = vec![];
 
-        let config = config::Config::from_pyproject_toml(toml, file_id, strict, &mut diagnostics)?
+        let config = config::Config::from_pyproject_toml(toml, file_id, &mut diagnostics)?
             .ok_or_else(|| eyre::eyre!("expected config to be present"))?
             .finalize();
 
@@ -1024,12 +1023,7 @@ mod tests {
             Ok(version.bump(component)?.serialize(patterns, &ctx)?)
         };
         Ok([
-            bump(config::Config::from_pyproject_toml(
-                &toml,
-                0,
-                true,
-                &mut vec![],
-            )?)?,
+            bump(config::Config::from_pyproject_toml(&toml, 0, &mut vec![])?)?,
             bump(config::Config::from_ini(&ini, 0, &mut vec![])?)?,
         ])
     }

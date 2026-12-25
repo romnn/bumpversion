@@ -469,6 +469,43 @@ fn test_config_file_flag_rejects_a_missing_file() -> eyre::Result<()> {
     Ok(())
 }
 
+/// Every value that TOML has can be in the file, also in the tables of other tools and if the
+/// config is in another file.
+#[test]
+fn test_other_tables_in_pyproject_toml() -> eyre::Result<()> {
+    let other = indoc! {r"
+        [tool.widget]
+        released = 2026-01-01
+        at = 2026-01-01T07:32:00Z
+        daily = 07:32:00
+        limits = { lowest = -inf, mask = 0xff }
+
+    "};
+    let toml = indoc! {r#"
+        [tool.bumpversion]
+        current_version = "1.0.0"
+    "#};
+    let ini = indoc! {"
+        [bumpversion]
+        current_version = 1.0.0
+    "};
+    for (pyproject, setup_cfg) in [(format!("{other}{toml}"), ""), (other.to_string(), ini)] {
+        let temp = repo_with("pyproject.toml", &pyproject)?;
+        let dir = temp.path();
+        fs::write(dir.join("setup.cfg"), setup_cfg)?;
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["--allow-dirty", "patch"])
+            .assert()
+            .success()
+            .stderr("");
+        let read = |name: &str| fs::read_to_string(dir.join(name));
+        assert_eq!(read("pyproject.toml")?, pyproject.replace("1.0.0", "1.0.1"));
+        assert_eq!(read("setup.cfg")?, setup_cfg.replace("1.0.0", "1.0.1"));
+    }
+    Ok(())
+}
+
 /// A config that does not parse is reported at its location in the file.
 /// The diagnostics used to be dropped on the error path, and the cause was
 /// printed twice.
@@ -488,7 +525,7 @@ fn test_config_parse_error_is_reported_with_its_location() -> eyre::Result<()> {
         .args(["show", "current_version"]);
     cmd.assert()
         .failure()
-        .stderr(predicate::str::contains(".bumpversion.toml:3:13"))
+        .stderr(predicate::str::contains(".bumpversion.toml:3:12"))
         .stderr(predicate::str::contains("error: failed to parse"))
         .stderr(predicate::str::contains(indoc! {r#"
             Caused by:

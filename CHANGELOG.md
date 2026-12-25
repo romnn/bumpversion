@@ -39,6 +39,7 @@
 - **Breaking: A `.` in a regex `search` also matches a line break**, as in bump-my-version. Write `[^\n]*` instead of `.*` to stay on the line.
 - **A `search` with several lines matches in a file with Windows line endings**, which the file keeps.
 - **Breaking: When an INI section sets an option under both of its names, the one that bump-my-version knows wins.** These are `message` before `commit_message` and `sign_tags` before `sign_tag`.
+- **A date in `pyproject.toml` no longer stops every command.** The file used to be unreadable with one in any table.
 - **Breaking: Whitespace and `#` comments in `parse` are ignored**, as in bump-my-version, so a long pattern can be spread over lines. Write a literal space as `\ ` and a literal `#` as `\#`.
 - **A version that does not match `parse` is named in the error, together with the pattern.** The error used to be `version is empty`.
 - **The whitespace around a value and around each item of a list in an INI config is not part of it.** `values = alpha, final` used to give a component ` final`, and a `replace` that starts on the line below its key used to add an empty line.

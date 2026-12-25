@@ -57,11 +57,9 @@ regex = "^1.11"
 strsim = "0"
 
 # parse config files
-serde = { version = "1", features = ["derive"] }
 serde-ini-spanned = "0.2"
-toml-span = { version = "0", features = ["reporting", "serde"] }
-toml_edit = "0"
-indexmap = { version = "2", features = ["serde"] }
+toml = "1"
+indexmap = "2"
 
 # diagnostics
 colored = "3"

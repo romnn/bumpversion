@@ -172,7 +172,7 @@ pub fn as_bool(value: &ini::Spanned<String>) -> Result<bool, ParseError> {
         "false" => Ok(false),
         _ => Err(ParseError::UnexpectedType {
             message: "expected a boolean".to_string(),
-            expected: vec![ValueKind::String],
+            expected: vec![ValueKind::Boolean],
             span: value.span.clone(),
         }),
     }

@@ -40,7 +40,7 @@ pub enum ReplaceVersionError {
     },
     /// TOML editing error.
     #[error(transparent)]
-    Toml(#[from] toml_edit::TomlError),
+    Toml(#[from] toml::de::Error),
     /// The pending content of an INI configuration file is no valid configuration.
     #[error("the changes leave an INI config file that cannot be read")]
     Ini(#[source] config::ini::ParseError),
