@@ -3,17 +3,27 @@
 //! Provides utilities to split format strings into literal text and argument placeholders,
 //! and to unescape double curly braces.
 pub use parser::ParseError;
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 /// A segment of a format string: either literal text or a placeholder.
 ///
-/// `Value::String` holds literal content, while `Value::Argument` represents `{name}`.
+/// `Value::String` holds literal content, while `Value::Argument` represents `{name}` and
+/// `Value::FormattedArgument` represents `{name:format}`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Value {
     /// Literal string content.
     String(String),
     /// Placeholder argument name.
     Argument(String),
+    /// Placeholder argument with a format, such as `{utcnow:%Y-%m-%d}` or `{month:02d}`.
+    FormattedArgument {
+        /// The name of the argument.
+        name: String,
+        /// How to write its value.
+        format: String,
+    },
 }
 
 impl std::fmt::Display for Value {
@@ -21,6 +31,7 @@ impl std::fmt::Display for Value {
         match self {
             Self::String(s) => write!(f, "{s}"),
             Self::Argument(arg) => write!(f, "{{{arg}}}"),
+            Self::FormattedArgument { name, format } => write!(f, "{{{name}:{format}}}"),
         }
     }
 }
@@ -37,12 +48,12 @@ impl Value {
     #[must_use]
     pub fn as_argument(&self) -> Option<&str> {
         match self {
-            Self::Argument(arg) => Some(arg),
+            Self::Argument(name) | Self::FormattedArgument { name, .. } => Some(name),
             Self::String(_) => None,
         }
     }
 
-    /// Returns `true` if this value is a placeholder (`Argument`).
+    /// Returns `true` if this value is a placeholder.
     ///
     /// # Examples
     /// ```
@@ -52,7 +63,47 @@ impl Value {
     /// ```
     #[must_use]
     pub fn is_argument(&self) -> bool {
-        matches!(self, Self::Argument(_))
+        !matches!(self, Self::String(_))
+    }
+
+    /// Return literal text as it is, and for a placeholder what `values` has under its name,
+    /// written in its format.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] if a placeholder has no value or an invalid format.
+    pub(crate) fn resolve<'a, K, V>(
+        &'a self,
+        values: &'a HashMap<K, V>,
+    ) -> Result<Cow<'a, str>, FormatError>
+    where
+        K: std::borrow::Borrow<str>,
+        K: std::hash::Hash + Eq,
+        V: AsRef<str>,
+    {
+        let value = |name: &String| {
+            let value = values.get(name.as_str()).map(AsRef::as_ref);
+            value.ok_or_else(|| FormatError::MissingArgument(name.clone()))
+        };
+        let (name, format) = match self {
+            Self::String(literal) => return Ok(literal.into()),
+            Self::Argument(name) => return value(name).map(Cow::Borrowed),
+            Self::FormattedArgument { name, format } => (name, format),
+        };
+        let value = value(name)?;
+        if let Ok(date) = chrono::DateTime::parse_from_rfc3339(value) {
+            let mut formatted = String::new();
+            // chrono reports an invalid format as a failure to display the date.
+            return match write!(formatted, "{}", date.format(format)) {
+                Ok(()) => Ok(formatted.into()),
+                Err(_) => Err(FormatError::InvalidDateFormat(format!("{name}:{format}"))),
+            };
+        }
+        let width = zero_padded_width(format)
+            .ok_or_else(|| FormatError::InvalidNumberFormat(format!("{name}:{format}")))?;
+        // As in bump-my-version, a value that is no number stays as it is.
+        let number = value.parse::<i128>();
+        Ok(number.map_or(value.into(), |number| format!("{number:0width$}").into()))
     }
 }
 
@@ -60,7 +111,14 @@ impl<'a> From<parser::Value<'a>> for Value {
     fn from(value: parser::Value<'a>) -> Self {
         match value {
             parser::Value::String(s) => Self::String(s.clone()),
-            parser::Value::Argument(s) => Self::Argument(s.to_string()),
+            parser::Value::Argument(s) => match s.split_once(':') {
+                Some((name, format)) if !format.is_empty() => Self::FormattedArgument {
+                    name: name.to_string(),
+                    format: format.to_string(),
+                },
+                Some((name, _)) => Self::Argument(name.to_string()),
+                None => Self::Argument(s.to_string()),
+            },
         }
     }
 }
@@ -349,6 +407,18 @@ pub enum FormatError {
     /// A placeholder such as `{now:%Q}` has a date format that is not valid.
     #[error("invalid date format in {0:?}")]
     InvalidDateFormat(String),
+    /// A placeholder such as `{month:x}` has a format other than a zero-padded number.
+    #[error("invalid number format in {0:?}, expected one such as `:02d`")]
+    InvalidNumberFormat(String),
+}
+
+/// Returns the width in a Python number format such as `02d` or `02`, which pads a number with zeros.
+fn zero_padded_width(format: &str) -> Option<usize> {
+    let digits = format.strip_suffix('d').unwrap_or(format);
+    let width = digits.strip_prefix('0')?;
+    let is_number = width.bytes().all(|byte| byte.is_ascii_digit());
+    let width: u8 = width.parse().ok().filter(|_| is_number)?;
+    Some(width.into())
 }
 
 impl PythonFormatString {
@@ -369,37 +439,35 @@ impl PythonFormatString {
     /// # Errors
     ///
     /// Returns [`FormatError::MissingArgument`] when `strict` is `true` and a placeholder has no
-    /// corresponding value, and [`FormatError::InvalidDateFormat`] when a date cannot be rendered.
+    /// corresponding value, and [`FormatError::InvalidDateFormat`] or
+    /// [`FormatError::InvalidNumberFormat`] when a value cannot be rendered in the format given.
     pub fn format<K, V>(&self, values: &HashMap<K, V>, strict: bool) -> Result<String, FormatError>
     where
         K: std::borrow::Borrow<str>,
         K: std::hash::Hash + Eq,
         V: AsRef<str>,
     {
-        use std::fmt::Write as _;
+        self.format_with(values, strict, ToString::to_string)
+    }
 
+    /// Format this string like [`Self::format`], and escape what each placeholder stands for.
+    pub(crate) fn format_with<K, V>(
+        &self,
+        values: &HashMap<K, V>,
+        strict: bool,
+        escape: impl Fn(&str) -> String,
+    ) -> Result<String, FormatError>
+    where
+        K: std::borrow::Borrow<str>,
+        K: std::hash::Hash + Eq,
+        V: AsRef<str>,
+    {
         let mut formatted = String::new();
         for value in &self.0 {
-            match value {
-                Value::String(literal) => formatted.push_str(literal),
-                Value::Argument(arg) => {
-                    // The argument can be a date with a format, such as `utcnow:%Y-%m-%d`.
-                    let as_date = || {
-                        let (name, format) = arg.split_once(':')?;
-                        let value = values.get(name)?;
-                        let date = chrono::DateTime::parse_from_rfc3339(value.as_ref()).ok()?;
-                        Some(date.format(format))
-                    };
-                    if let Some(value) = values.get(arg.as_str()) {
-                        formatted.push_str(value.as_ref());
-                    } else if let Some(date) = as_date() {
-                        // chrono reports an invalid format as a failure to display the date.
-                        write!(formatted, "{date}")
-                            .map_err(|_| FormatError::InvalidDateFormat(arg.clone()))?;
-                    } else if strict {
-                        return Err(FormatError::MissingArgument(arg.clone()));
-                    }
-                }
+            match value.resolve(values) {
+                Err(FormatError::MissingArgument(_)) if !strict => {}
+                text if value.is_argument() => formatted.push_str(&escape(&text?)),
+                text => formatted.push_str(&text?),
             }
         }
         Ok(formatted)
@@ -407,7 +475,7 @@ impl PythonFormatString {
 
     /// Iterate over all placeholder argument names in this format string.
     pub fn named_arguments(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().filter_map(|value| value.as_argument())
+        self.0.iter().filter_map(Value::as_argument)
     }
 
     /// Iterate over the parsed [`Value`] segments.
@@ -418,7 +486,7 @@ impl PythonFormatString {
 
 #[cfg(test)]
 mod tests {
-    use super::{PythonFormatString, Value};
+    use super::{FormatError, PythonFormatString, Value};
     use color_eyre::eyre;
     use similar_asserts::assert_eq as sim_assert_eq;
     use std::collections::HashMap;
@@ -448,6 +516,40 @@ mod tests {
                 .as_deref(),
             Ok("this is a formatted text!")
         );
+        Ok(())
+    }
+
+    /// A number is padded with zeros to the width given, and no other format is accepted.
+    #[test]
+    fn number_formats() -> eyre::Result<()> {
+        let values = [
+            ("month", "5"),
+            ("padded", "0005"),
+            ("offset", "-5"),
+            ("label", "rc"),
+        ];
+        let values: HashMap<&str, &str> = values.into();
+        let invalid = |argument: &str| Err(FormatError::InvalidNumberFormat(argument.to_string()));
+        for (template, expected) in [
+            ("{month:02d}", Ok("05")),
+            ("{month:010d}", Ok("0000000005")),
+            ("{month:02}", Ok("05")),
+            ("{month:}", Ok("5")),
+            ("{padded:02d}", Ok("05")),
+            ("{offset:03d}", Ok("-05")),
+            ("{label:02d}", Ok("rc")),
+            ("{month:x}", invalid("month:x")),
+            ("{month:2d}", invalid("month:2d")),
+            ("{month:0+2d}", invalid("month:0+2d")),
+            ("{month:099999d}", invalid("month:099999d")),
+            (
+                "{year:04d}",
+                Err(FormatError::MissingArgument("year".to_string())),
+            ),
+        ] {
+            let formatted = PythonFormatString::parse(template)?.format(&values, true);
+            sim_assert_eq!(formatted, expected.map(ToString::to_string), "{template}");
+        }
         Ok(())
     }
 

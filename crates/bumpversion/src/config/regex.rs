@@ -235,12 +235,7 @@ impl RegexTemplate {
     {
         let raw_pattern = match self {
             Self::Regex(format_string) => {
-                let escaped_values: HashMap<&str, String> = values
-                    .iter()
-                    .map(|(k, v)| (k.borrow(), regex::escape(v.as_ref())))
-                    .collect();
-
-                format_string.format(&escaped_values, strict)?
+                format_string.format_with(values, strict, regex::escape)?
             }
             Self::Escaped(format_string) => {
                 let raw_pattern = format_string.format(values, strict)?;
@@ -252,5 +247,27 @@ impl RegexTemplate {
             .dot_matches_new_line(true)
             .build()?;
         Ok(pattern)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RegexTemplate;
+    use color_eyre::eyre;
+    use similar_asserts::assert_eq as sim_assert_eq;
+    use std::collections::HashMap;
+
+    /// A placeholder in a regex stands for its value in the format it asks for, taken literally.
+    #[test]
+    fn test_values_in_a_regex() -> eyre::Result<()> {
+        let search = r"^{version} \(.*{now:%Y.%m}, {offset:03d}\)".parse()?;
+        let values = [
+            ("version", "1.0+b"),
+            ("now", "2026-12-24T18:00:00Z"),
+            ("offset", "-7"),
+        ];
+        let regex = RegexTemplate::new(search, true).format(&HashMap::from(values), true)?;
+        sim_assert_eq!(regex.as_str(), r"^1\.0\+b \(.*2026\.12, \-07\)");
+        Ok(())
     }
 }

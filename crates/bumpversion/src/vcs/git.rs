@@ -4,7 +4,7 @@
 use crate::{
     command::{run_command, run_command_raw},
     context::prefixed_env,
-    f_string::{PythonFormatString, Value},
+    f_string::PythonFormatString,
     vcs::{RevisionInfo, TagAndRevision, TagInfo, VersionControlSystem},
 };
 use async_process::Command;
@@ -88,11 +88,7 @@ impl<'a> TagPattern<'a> {
                 continue;
             }
             let regex = behind.as_mut().unwrap_or(&mut before);
-            let text = match value {
-                Value::String(text) => Some(text),
-                Value::Argument(name) => env.get(name),
-            };
-            let Some(text) = text else {
+            let Ok(text) = value.resolve(&env) else {
                 glob.push('*');
                 regex.push_str(".*");
                 continue;
@@ -103,7 +99,7 @@ impl<'a> TagPattern<'a> {
                 }
                 glob.push(character);
             }
-            regex.push_str(&regex::escape(text));
+            regex.push_str(&regex::escape(&text));
         }
         let whole = |regex: String| regex::Regex::new(&format!("^{regex}$"));
         Ok(Self {
@@ -575,6 +571,7 @@ mod tests {
         let dated = "v{new_version}-{utcnow:%Y-%m-%d}";
         for (tag_name, glob, tag, version) in [
             ("v{new_version}", "v*", "v2.1.4", Some(Some("2.1.4"))),
+            ("v{new_version:02d}", "v*", "v2.1.4", Some(Some("2.1.4"))),
             (
                 "{utcnow:%Y-%m-%d}-{new_version}+build",
                 "*-*+build",
