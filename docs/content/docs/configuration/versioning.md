@@ -170,7 +170,36 @@ bumpversion --new-version 1.3.0-alpha.1
 
 ## Dates in a version
 
-`calver_format` is accepted, but CalVer formatting is not implemented. A date placeholder such as `{now:%Y%m%d}` is filled in with the day the command runs, so a release made on a later day cannot find the version an earlier day wrote.
+A component with a `calver_format` is a date, as in [CalVer](https://calver.org). Every bump sets it to the
+current day, and a new date resets the components behind it:
+
+```toml {title=".bumpversion.toml"}
+[tool.bumpversion]
+current_version = "2026.11.3"
+parse = '(?P<release>\d{4}\.\d{1,2}\.\d{1,2})(\.(?P<patch>\d+))?'
+serialize = ["{release}.{patch}", "{release}"]
+
+[tool.bumpversion.parts.release]
+calver_format = "{YYYY}.{MM}.{DD}"
+```
+
+On 24 December 2026, `bumpversion patch` takes `2026.11.3` to `2026.12.24`, and once more on the same day
+to `2026.12.24.1`. With `always_increment = false`, only `bumpversion bump release` changes the date.
+
+| Placeholder | Date | Example |
+| --- | --- | --- |
+| `{YYYY}`, `{YY}`, `{0Y}` | Year, in full, short, and short with a leading zero | `2026`, `26`, `26` |
+| `{MM}`, `{0M}`, `{MMM}` | Month | `3`, `03`, `Mar` |
+| `{DD}`, `{0D}` | Day of the month | `7`, `07` |
+| `{JJJ}`, `{00J}` | Day of the year | `66`, `066` |
+| `{Q}` | Quarter | `1` |
+| `{WW}`, `{0W}` | Week of the year, which starts on Monday | `9`, `09` |
+| `{UU}`, `{0U}` | Week of the year, which starts on Sunday | `9`, `09` |
+| `{VV}`, `{0V}` | ISO week | `10`, `10` |
+| `{GGGG}`, `{GG}`, `{0G}` | Year of the ISO week | `2026`, `26`, `26` |
+
+Do not write a date into `serialize` with a placeholder such as `{now:%Y%m%d}`. It is filled in with the day
+the command runs, so a release made on a later day cannot find the version an earlier day wrote.
 
 ## Overriding the version directly
 

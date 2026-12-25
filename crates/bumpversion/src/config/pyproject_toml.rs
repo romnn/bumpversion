@@ -457,12 +457,16 @@ pub(crate) fn parse_part_config<'de>(
         .get("first_value")
         .map(as_component_value)
         .transpose()?;
+    let calver_format = table
+        .get("calver_format")
+        .map(as_format_string)
+        .transpose()?
+        .filter(|format| !format.0.is_empty());
     let always_increment = table
         .get("always_increment")
         .map(as_bool)
         .transpose()?
-        .unwrap_or_default();
-    let calver_format = table.get("calver_format").map(as_string).transpose()?;
+        .unwrap_or(calver_format.is_some());
     let depends_on = table.get("depends_on").map(as_string).transpose()?;
     table.check_keys(file_id, diagnostics)?;
 

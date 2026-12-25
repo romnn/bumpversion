@@ -106,9 +106,9 @@ These go in `[tool.bumpversion.parts.<name>]`, where `<name>` is a named capture
 | `optional_value` | string | The value that may be left out of the serialized version. |
 | `independent` | bool | The component does not reset when a higher component is bumped. |
 | `first_value` | string | The value a reset goes to. Defaults to the first entry of `values`, or to `0`. |
-| `always_increment` | bool | Increments the component on every bump. |
+| `always_increment` | bool | Increments the component on every bump. The default is `true` for a component with a `calver_format`. |
 | `depends_on` | string | The component this one depends on. |
-| `calver_format` | string | Accepted. CalVer formatting is not implemented. |
+| `calver_format` | string | Makes the component the [date]({{< ref "/docs/configuration/versioning.md#dates-in-a-version" >}}) of the bump, such as `{YYYY}.{MM}`. |
 
 ## Placeholders
 

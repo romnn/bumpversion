@@ -227,7 +227,7 @@ where
 
     let parse_version_pattern = &manager.config.global.parse_version_pattern;
     let version_spec =
-        bumpversion::version::VersionSpec::from_components(manager.components.clone());
+        bumpversion::version::VersionSpec::from_components(manager.components.clone())?;
     let current_version = bumpversion::version::Version::parse(
         current_version_serialized,
         parse_version_pattern,
@@ -302,7 +302,7 @@ where
 
     let parse_version_pattern = &manager.config.global.parse_version_pattern;
     let version_spec =
-        bumpversion::version::VersionSpec::from_components(manager.components.clone());
+        bumpversion::version::VersionSpec::from_components(manager.components.clone())?;
     let current_version = bumpversion::version::Version::parse(
         current_version_serialized,
         parse_version_pattern,

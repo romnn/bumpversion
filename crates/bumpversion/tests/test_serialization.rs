@@ -11,12 +11,12 @@ use indoc::indoc;
 use similar_asserts::assert_eq;
 use std::collections::HashMap;
 
-fn semver_spec() -> VersionSpec {
+fn semver_spec() -> eyre::Result<VersionSpec> {
     let mut components = IndexMap::new();
     components.insert("major".to_string(), VersionComponentSpec::default());
     components.insert("minor".to_string(), VersionComponentSpec::default());
     components.insert("patch".to_string(), VersionComponentSpec::default());
-    VersionSpec::from_components(components)
+    Ok(VersionSpec::from_components(components)?)
 }
 
 fn create_version(spec: &VersionSpec, parts: &[(&str, &str)]) -> Version {
@@ -26,7 +26,7 @@ fn create_version(spec: &VersionSpec, parts: &[(&str, &str)]) -> Version {
 
 #[test]
 fn test_parse_version_empty() -> eyre::Result<()> {
-    let spec = semver_spec();
+    let spec = semver_spec()?;
     let regex = regex::Regex::new(r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)")?;
 
     assert!(Version::parse("", &regex, &spec).is_err());
@@ -35,7 +35,7 @@ fn test_parse_version_empty() -> eyre::Result<()> {
 
 #[test]
 fn test_parse_version_semver() -> eyre::Result<()> {
-    let spec = semver_spec();
+    let spec = semver_spec()?;
     // Python test uses SEMVER_PATTERN, we'll use a simplified one matching the components we have
     let regex = regex::Regex::new(r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)")?;
 
@@ -67,7 +67,7 @@ fn test_parse_version_semver() -> eyre::Result<()> {
 
 #[test]
 fn test_serialize_format_selection() -> eyre::Result<()> {
-    let spec = semver_spec();
+    let spec = semver_spec()?;
     let version = create_version(&spec, &[("major", "1"), ("minor", "2"), ("patch", "3")]);
 
     let patterns: Vec<PythonFormatString> = vec![
@@ -84,7 +84,7 @@ fn test_serialize_format_selection() -> eyre::Result<()> {
 
 #[test]
 fn test_serialize_format_selection_shorter() -> eyre::Result<()> {
-    let spec = semver_spec();
+    let spec = semver_spec()?;
     // 1.2.0 -> "1.2" if available
     let version = create_version(&spec, &[("major", "1"), ("minor", "2"), ("patch", "0")]);
 
@@ -124,7 +124,7 @@ fn test_serialize_format_selection_shorter() -> eyre::Result<()> {
 
 #[test]
 fn test_serialize_format_selection_shortest() -> eyre::Result<()> {
-    let spec = semver_spec();
+    let spec = semver_spec()?;
     // 1.0.0 -> "1"
     let version = create_version(&spec, &[("major", "1"), ("minor", "0"), ("patch", "0")]);
 
@@ -142,7 +142,7 @@ fn test_serialize_format_selection_shortest() -> eyre::Result<()> {
 
 #[test]
 fn test_serialize_with_newlines() -> eyre::Result<()> {
-    let spec = semver_spec();
+    let spec = semver_spec()?;
     let version = create_version(&spec, &[("major", "31"), ("minor", "0"), ("patch", "3")]);
 
     let patterns: Vec<PythonFormatString> = vec![PythonFormatString::parse(indoc! {"

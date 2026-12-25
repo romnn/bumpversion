@@ -313,8 +313,12 @@ fn parse_part_config(value: &mut ConfigSection<'_>) -> Result<VersionComponentSp
     let values = get_optional_string_array(value, "values").unwrap_or_default();
 
     let first_value = get_option(value, "first_value").map(ini::Spanned::into_inner);
-    let always_increment = get_optional_bool(value, "always_increment")?.unwrap_or_default();
-    let calver_format = get_option(value, "calver_format").map(ini::Spanned::into_inner);
+    let calver_format = get_option(value, "calver_format")
+        .map(as_format_string)
+        .transpose()?
+        .filter(|format| !format.0.is_empty());
+    let always_increment =
+        get_optional_bool(value, "always_increment")?.unwrap_or(calver_format.is_some());
     let depends_on = get_option(value, "depends_on").map(ini::Spanned::into_inner);
 
     Ok(VersionComponentSpec {

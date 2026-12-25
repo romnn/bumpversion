@@ -105,7 +105,7 @@ fn bump_with_build(build: &VersionComponentSpec, component: &str) -> eyre::Resul
             (name.to_string(), spec)
         })
         .collect();
-    let version = VersionSpec::from_components(components)
+    let version = VersionSpec::from_components(components)?
         .build(&names.into_iter().zip(["1", "2", "7", "3"]).collect());
     let bumped = version.bump(component)?;
     let values = names.map(|name| bumped.get(name).and_then(Component::value));

@@ -233,6 +233,9 @@ where
     /// The configured version already matches the latest tag.
     #[error("version {0} is already tagged")]
     AlreadyFinalized(String),
+    /// The `calver_format` of a component is invalid.
+    #[error(transparent)]
+    Calver(#[from] version::InvalidCalverFormat),
     /// The current or the new version does not match the `parse` pattern.
     #[error(transparent)]
     InvalidVersion(#[from] version::InvalidVersion),
@@ -589,7 +592,7 @@ where
         );
 
         let parse_version_pattern = &self.config.global.parse_version_pattern;
-        let version_spec = version::VersionSpec::from_components(self.components.clone());
+        let version_spec = version::VersionSpec::from_components(self.components.clone())?;
         let current_version = version::Version::parse(
             current_version_serialized,
             parse_version_pattern,
@@ -699,7 +702,7 @@ where
         }
 
         let parse_version_pattern = &self.config.global.parse_version_pattern;
-        let version_spec = version::VersionSpec::from_components(self.components.clone());
+        let version_spec = version::VersionSpec::from_components(self.components.clone())?;
         let current_version = version::Version::parse(
             current_version_serialized,
             parse_version_pattern,
