@@ -236,7 +236,7 @@ where
 
     let ctx: std::collections::HashMap<String, String> = bumpversion::context::get_context(
         Some(&manager.tag_and_revision),
-        current_version.as_ref(),
+        current_version.as_ref().ok(),
         None,
         Some(current_version_serialized),
         None,
@@ -307,10 +307,7 @@ where
         current_version_serialized,
         parse_version_pattern,
         &version_spec,
-    )
-    .ok_or_else(|| Error::InvalidCurrentVersion {
-        version: current_version_serialized.clone(),
-    })?;
+    )?;
 
     let new_version = current_version.bump(component)?;
     let serialize_version_patterns = &manager.config.global.serialize_version_patterns;

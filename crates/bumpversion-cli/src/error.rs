@@ -60,11 +60,8 @@ pub enum Error {
     #[error("missing current version")]
     MissingCurrentVersion,
     /// The configured current version does not match the parse pattern.
-    #[error("could not parse current version {version:?}")]
-    InvalidCurrentVersion {
-        /// The version string from the configuration.
-        version: String,
-    },
+    #[error(transparent)]
+    InvalidVersion(#[from] bumpversion::version::InvalidVersion),
     /// The command finished, but its output could not be printed.
     #[error("could not write to standard output")]
     Output(#[source] std::io::Error),

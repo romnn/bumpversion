@@ -286,15 +286,11 @@ pub fn as_format_string<'de>(
 #[inline]
 pub fn as_regex<'de>(value: &'de toml::Value<'de>) -> Result<config::regex::Regex, ParseError> {
     as_str(value).and_then(|s| {
-        // let s = s.replace("\\\\", "\\");
-        // let s = crate::f_string::parser::escape_double_curly_braces(&s).unwrap_or(s);
-        regex::Regex::new(s)
-            .map(Into::into)
-            .map_err(|source| ParseError::InvalidRegex {
-                source,
-                message: format!("invalid regular expression: {s:?}"),
-                span: value.span.into(),
-            })
+        s.parse().map_err(|source| ParseError::InvalidRegex {
+            source,
+            message: format!("invalid regular expression: {s:?}"),
+            span: value.span.into(),
+        })
     })
 }
 

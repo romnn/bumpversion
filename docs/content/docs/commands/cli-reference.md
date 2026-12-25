@@ -133,9 +133,9 @@ The first argument is not a component of `parse`. Use one of the names the messa
 
 No `current_version` in the config. Add it, or pass `--current-version`.
 
-### `could not parse current version "<version>"`
+### ``version "<version>" does not match `parse`: <pattern>``
 
-`current_version` does not match `parse`. Fix the version, or the [`parse` pattern]({{< ref "/docs/configuration/versioning.md" >}}).
+The current or the new version does not match `parse`. Fix the version, or the [`parse` pattern]({{< ref "/docs/configuration/versioning.md" >}}).
 
 ### `the component has already the maximum value among [...] and cannot be bumped`
 

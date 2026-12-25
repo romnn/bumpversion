@@ -37,6 +37,10 @@
 - **Breaking: A `.` in a regex `search` also matches a line break**, as in bump-my-version. Write `[^\n]*` instead of `.*` to stay on the line.
 - **A `search` with several lines matches in a file with Windows line endings**, which the file keeps.
 - **Breaking: When an INI section sets an option under both of its names, the one that bump-my-version knows wins.** These are `message` before `commit_message` and `sign_tags` before `sign_tag`.
+- **Breaking: Whitespace and `#` comments in `parse` are ignored**, as in bump-my-version, so a long pattern can be spread over lines. Write a literal space as `\ ` and a literal `#` as `\#`.
+- **A version that does not match `parse` is named in the error, together with the pattern.** The error used to be `version is empty`.
+- **The whitespace around a value and around each item of a list in an INI config is not part of it.** `values = alpha, final` used to give a component ` final`, and a `replace` that starts on the line below its key used to add an empty line.
+- **An empty item in a list of an INI config is no item.** An empty `additional_files`, or one with a comma at its end, used to commit every change in the repository.
 - **`parse = None` and `values = None` in an INI config mean unset**, as for every other option.
 - **Breaking: A bump stops before it rewrites anything when a configured file does not contain the searched text**, as in bump-my-version. The release used to go ahead without that file. Set `ignore_missing_version = true` or pass `--ignore-missing-version` to allow it.
 - **A bump no longer resets a component with `always_increment`.** A patch bump of `1.2.3+45` used to give `1.2.4+0` instead of `1.2.4+46`.

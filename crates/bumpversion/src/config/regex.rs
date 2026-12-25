@@ -1,7 +1,9 @@
 use crate::f_string::{FormatError, PythonFormatString};
 use std::collections::HashMap;
 
-/// Wrapper around [`regex::Regex`] with stable ordering and hashing.
+/// A `parse` pattern, which can be ordered and hashed.
+///
+/// Read from a string, it ignores whitespace and `#` comments, as Python's `re.VERBOSE` does.
 #[derive(Debug, Clone)]
 pub struct Regex(pub regex::Regex);
 
@@ -15,7 +17,10 @@ impl std::ops::Deref for Regex {
 impl std::str::FromStr for Regex {
     type Err = regex::Error;
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        value.parse().map(Self)
+        regex::RegexBuilder::new(value)
+            .ignore_whitespace(true)
+            .build()
+            .map(Self)
     }
 }
 

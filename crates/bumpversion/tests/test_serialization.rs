@@ -29,7 +29,7 @@ fn test_parse_version_empty() -> eyre::Result<()> {
     let spec = semver_spec();
     let regex = regex::Regex::new(r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)")?;
 
-    assert!(Version::parse("", &regex, &spec).is_none());
+    assert!(Version::parse("", &regex, &spec).is_err());
     Ok(())
 }
 
@@ -39,8 +39,7 @@ fn test_parse_version_semver() -> eyre::Result<()> {
     // Python test uses SEMVER_PATTERN, we'll use a simplified one matching the components we have
     let regex = regex::Regex::new(r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)")?;
 
-    let version = Version::parse("1.2.3", &regex, &spec)
-        .ok_or_else(|| eyre::eyre!("expected version to parse"))?;
+    let version = Version::parse("1.2.3", &regex, &spec)?;
 
     assert_eq!(
         version
