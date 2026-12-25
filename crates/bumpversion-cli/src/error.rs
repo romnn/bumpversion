@@ -59,6 +59,9 @@ pub enum Error {
     /// The configuration has no current version.
     #[error("missing current version")]
     MissingCurrentVersion,
+    /// The `calver_format` of a component is invalid.
+    #[error(transparent)]
+    Calver(#[from] bumpversion::version::InvalidCalverFormat),
     /// The configured current version does not match the parse pattern.
     #[error(transparent)]
     InvalidVersion(#[from] bumpversion::version::InvalidVersion),

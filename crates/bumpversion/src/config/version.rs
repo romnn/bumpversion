@@ -1,3 +1,4 @@
+use crate::f_string::PythonFormatString;
 use indexmap::IndexMap;
 
 /// Mapping from component name to its [`VersionComponentSpec`].
@@ -27,13 +28,23 @@ pub struct VersionComponentSpec {
     pub first_value: Option<String>,
 
     /// Should the component always increment, even if it is not necessary?
+    ///
+    /// A `CalVer` component does, unless its config says otherwise.
     pub always_increment: bool,
 
-    /// The format string for a `CalVer` component
-    pub calver_format: Option<String>,
+    /// The format of a `CalVer` component, whose value is the date of the bump.
+    pub calver_format: Option<PythonFormatString>,
 
     /// The name of the component this component depends on
     pub depends_on: Option<String>,
+}
+
+impl VersionComponentSpec {
+    /// Whether the value is a date, which a list of values overrides.
+    #[must_use]
+    pub fn is_calver(&self) -> bool {
+        self.calver_format.is_some() && self.values.is_empty()
+    }
 }
 
 /// Make sure all version components are included

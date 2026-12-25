@@ -1,7 +1,8 @@
 use crate::{
     config::version::{VersionComponentConfigs, VersionComponentSpec},
-    f_string::PythonFormatString,
+    f_string::{FormatError, PythonFormatString},
 };
+use chrono::{Datelike as _, NaiveDate};
 use indexmap::IndexMap;
 use std::collections::{HashMap, HashSet};
 
@@ -357,7 +358,7 @@ impl Component {
         }
 
         Self {
-            value: value.map(std::string::ToString::to_string),
+            value: value.map(ToString::to_string),
             spec,
         }
     }
@@ -386,11 +387,15 @@ impl Component {
 
     /// Bump this component according to its specification.
     ///
-    /// For components with explicit value lists, uses those; otherwise numeric bump.
+    /// A component with a list of values gets the next one, a `CalVer` component the date that its
+    /// [`VersionSpec`] was made on, and any other the next number.
     ///
     /// # Errors
-    /// Returns `BumpError::Numeric` or `BumpError::InvalidComponent` on failure.
+    /// Returns `BumpError::Numeric` or `BumpError::Values` if there is no next value.
     pub fn bump(&self) -> Result<Self, BumpError> {
+        if self.spec.is_calver() {
+            return Ok(self.first());
+        }
         let value = if self.spec.values.is_empty() {
             // numeric
             let func = numeric::NumericFunction::new(
@@ -431,6 +436,49 @@ impl Component {
 //         VersionComponent::new(value, self.clone())
 //     }
 // }
+
+/// A `calver_format` with a placeholder that is no part of a date.
+#[derive(thiserror::Error, Debug)]
+#[error("invalid `calver_format` of component {component:?}")]
+pub struct InvalidCalverFormat {
+    component: String,
+    source: FormatError,
+}
+
+/// The placeholders of a `calver_format`, which [calver.org](https://calver.org) names, except for
+/// the ISO weeks `VV` and years `GGGG`.
+fn calver_placeholders(date: NaiveDate) -> HashMap<&'static str, String> {
+    // calver.org counts a short year from 2000, so 2106 is 106.
+    let year = date.year();
+    let short_year = if year >= 2000 {
+        year - 2000
+    } else {
+        year % 100
+    };
+    let format = |format: &str| date.format(format).to_string();
+    HashMap::from([
+        ("YYYY", format("%Y")),
+        ("YY", short_year.to_string()),
+        ("0Y", format!("{short_year:02}")),
+        ("MMM", format("%b")),
+        ("MM", format("%-m")),
+        ("0M", format("%m")),
+        ("DD", format("%-d")),
+        ("0D", format("%d")),
+        ("JJJ", format("%-j")),
+        ("00J", format("%j")),
+        ("Q", date.quarter().to_string()),
+        ("WW", format("%-W")),
+        ("0W", format("%W")),
+        ("UU", format("%-U")),
+        ("0U", format("%U")),
+        ("VV", format("%-V")),
+        ("0V", format("%V")),
+        ("GGGG", format("%G")),
+        ("GG", format("%-g")),
+        ("0G", format("%g")),
+    ])
+}
 
 /// Represents a parsed version, storing its components and bumping rules.
 ///
@@ -578,7 +626,7 @@ impl Version {
             if self
                 .components
                 .get(*comp_name)
-                .is_some_and(|current_value| value == current_value)
+                .is_some_and(|current_value| value.value() == current_value.value())
             {
                 dependents.remove(comp_name);
             }
@@ -655,9 +703,35 @@ pub struct VersionSpec {
 impl VersionSpec {
     /// Create a `VersionSpec` from component configurations.
     ///
-    /// Builds the dependency map and identifies always-increment components.
-    #[must_use]
-    pub fn from_components(components: VersionComponentConfigs) -> Self {
+    /// Builds the dependency map, identifies always-increment components and gives the `CalVer`
+    /// components the current date.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidCalverFormat`] if a `calver_format` has an unknown placeholder.
+    pub fn from_components(
+        components: VersionComponentConfigs,
+    ) -> Result<Self, InvalidCalverFormat> {
+        Self::from_components_on(components, chrono::Local::now().date_naive())
+    }
+
+    /// Creates a `VersionSpec` as [`from_components`](Self::from_components) does on `today`.
+    fn from_components_on(
+        mut components: VersionComponentConfigs,
+        today: NaiveDate,
+    ) -> Result<Self, InvalidCalverFormat> {
+        for (name, spec) in &mut components {
+            if let Some(format) = spec.calver_format.as_ref().filter(|_| spec.is_calver()) {
+                let date = format.format(&calver_placeholders(today), true);
+                let date = date.map_err(|source| InvalidCalverFormat {
+                    component: name.clone(),
+                    source,
+                })?;
+                spec.first_value = Some(date);
+                spec.optional_value = None;
+            }
+        }
+
         let mut dependency_map: HashMap<String, Vec<String>> = HashMap::new();
         let components_to_always_increment: Vec<String> = components
             .iter()
@@ -688,11 +762,11 @@ impl VersionSpec {
             previous_component = Some(comp_name);
         }
 
-        Self {
+        Ok(Self {
             components,
             dependency_map,
             components_to_always_increment,
-        }
+        })
     }
 
     /// Return the set of component names that transitively depend on `comp_name`.
@@ -851,9 +925,11 @@ mod tests {
     use crate::{
         config,
         diagnostics::BufferedPrinter,
+        f_string::PythonFormatString,
         version::{Version, VersionSpec},
     };
-    use color_eyre::eyre;
+    use chrono::NaiveDate;
+    use color_eyre::eyre::{self, OptionExt as _};
     use similar_asserts::assert_eq as sim_assert_eq;
     use std::collections::HashMap;
 
@@ -896,7 +972,7 @@ mod tests {
             .finalize();
 
         let components = config::version::version_component_configs(&config);
-        let version_spec = VersionSpec::from_components(components);
+        let version_spec = VersionSpec::from_components(components)?;
 
         let current_version =
             Version::parse("0.0.4", &config.global.parse_version_pattern, &version_spec)?;
@@ -907,6 +983,154 @@ mod tests {
             new_version.serialize(&config.global.serialize_version_patterns, &ctx)?;
 
         sim_assert_eq!(new_version_serialized, "0.1.0");
+        Ok(())
+    }
+
+    /// The version that a bump of `component` on 24 December 2026 makes of `current`, with
+    /// `calver_format` and `settings` for the component `date`, from a TOML and an INI config.
+    fn calver_bumps(
+        [parse, serialize, calver_format, settings]: [&str; 4],
+        current: &str,
+        component: &str,
+    ) -> eyre::Result<[String; 2]> {
+        let toml = indoc::formatdoc! {r#"
+            [tool.bumpversion]
+            parse = '{parse}'
+            serialize = ["{serialize}"]
+
+            [tool.bumpversion.parts.date]
+            calver_format = "{calver_format}"
+            {settings}
+        "#, serialize = serialize.replace(", ", r#"", ""#)};
+        let ini = indoc::formatdoc! {"
+            [bumpversion]
+            parse = {parse}
+            serialize = {serialize}
+
+            [bumpversion:part:date]
+            calver_format = {calver_format}
+            {settings}
+        "};
+        let today = NaiveDate::from_ymd_opt(2026, 12, 24).ok_or_eyre("invalid date")?;
+        let bump = |config: Option<config::Config>| -> eyre::Result<String> {
+            let config = config
+                .ok_or_eyre("expected config to be present")?
+                .finalize();
+            let components = config::version::version_component_configs(&config);
+            let spec = VersionSpec::from_components_on(components, today)?;
+            let version = Version::parse(current, &config.global.parse_version_pattern, &spec)?;
+            let ctx = HashMap::<String, String>::new();
+            let patterns = &config.global.serialize_version_patterns;
+            Ok(version.bump(component)?.serialize(patterns, &ctx)?)
+        };
+        Ok([
+            bump(config::Config::from_pyproject_toml(
+                &toml,
+                0,
+                true,
+                &mut vec![],
+            )?)?,
+            bump(config::Config::from_ini(&ini, 0, &mut vec![])?)?,
+        ])
+    }
+
+    /// A `CalVer` component gets the date of every bump, and a new date resets the components
+    /// behind it. These are the results of bump-my-version.
+    #[test]
+    fn test_calver_bump() -> eyre::Result<()> {
+        crate::tests::init();
+
+        let ymd = "{YYYY}.{MM}.{DD}";
+        let every_bump = [
+            r"(?P<date>\d+\.\d+\.\d+)\.(?P<patch>\d+)",
+            "{date}.{patch}",
+            ymd,
+            "",
+        ];
+        let mut own_bump = every_bump;
+        own_bump[3] = "always_increment = false";
+        let mut empty = every_bump;
+        empty[2] = "";
+        let suffix = [
+            r"(?P<major>\d+)(\+(?P<date>\d+))?",
+            "{major}+{date}, {major}",
+            "{YYYY}{0M}{0D}",
+            "",
+        ];
+        let mut independent = suffix;
+        independent[3] = indoc::indoc! {"
+            always_increment = false
+            independent = true"};
+        let prefix = [
+            r"((?P<date>\d+)-)?(?P<major>\d+)",
+            "{date}-{major}",
+            "{YYYY}{0M}{0D}",
+            "",
+        ];
+        let mut optional = suffix;
+        optional[3] = "optional_value = 20261224";
+        for (config, current, component, new) in [
+            (every_bump, "2026.11.3.4", "date", "2026.12.24.0"),
+            (every_bump, "2026.11.3.4", "patch", "2026.12.24.0"),
+            (every_bump, "2026.12.24.0", "patch", "2026.12.24.1"),
+            (own_bump, "2026.11.3.4", "date", "2026.12.24.0"),
+            (own_bump, "2026.11.3.4", "patch", "2026.11.3.5"),
+            (empty, "2026.11.3.4", "patch", "2026.11.3.5"),
+            (suffix, "1+20261101", "major", "2+20261224"),
+            // A date that no bump sets is the current one if the version has none.
+            (independent, "1+20261101", "major", "2+20261101"),
+            (independent, "1", "major", "2+20261224"),
+            (prefix, "1", "major", "20261224-2"),
+            // A date is always part of the version.
+            (optional, "1+20261101", "major", "2+20261224"),
+        ] {
+            let bumped = calver_bumps(config, current, component)?;
+            sim_assert_eq!(bumped, [new, new], "{component} of {current}");
+        }
+
+        // A mistake stops every bump, also one that does not need the date.
+        let mut mistake = own_bump;
+        mistake[2] = "{YYYY}.{mm}";
+        let error = calver_bumps(mistake, "2026.11.3.4", "patch");
+        let error = error.err().ok_or_eyre("the mistake went unnoticed")?;
+        sim_assert_eq!(
+            format!("{error:#}"),
+            r#"invalid `calver_format` of component "date": missing argument "mm""#
+        );
+        Ok(())
+    }
+
+    /// Every placeholder, on a day of the first week of its year and on one where the ISO year is
+    /// another one. The values are those of Python's `strftime`.
+    #[test]
+    fn test_calver_placeholders() -> eyre::Result<()> {
+        let format = "{YYYY} {YY} {0Y} {MMM} {MM} {0M} {DD} {0D} {JJJ} {00J} {Q} {WW} {0W} {UU} \
+                      {0U} {VV} {0V} {GGGG} {GG} {0G}";
+        let format = PythonFormatString::parse(format)?;
+        for (year, month, day, expected) in [
+            (
+                2009,
+                1,
+                2,
+                "2009 9 09 Jan 1 01 2 02 2 002 1 0 00 0 00 1 01 2009 9 09",
+            ),
+            (
+                2027,
+                1,
+                3,
+                "2027 27 27 Jan 1 01 3 03 3 003 1 0 00 1 01 53 53 2026 26 26",
+            ),
+            (
+                2106,
+                10,
+                9,
+                "2106 106 106 Oct 10 10 9 09 282 282 4 40 40 40 40 40 40 2106 6 06",
+            ),
+        ] {
+            let date = NaiveDate::from_ymd_opt(year, month, day).ok_or_eyre("invalid date")?;
+            let formatted = format.format(&super::calver_placeholders(date), true)?;
+            sim_assert_eq!(formatted, expected);
+        }
         Ok(())
     }
 
