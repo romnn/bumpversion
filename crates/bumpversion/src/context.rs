@@ -40,6 +40,10 @@ fn base_context(
     .chain(prefixed_env())
     .chain([
         ("tool".to_string(), "git".to_string()),
+        (
+            "short_commit_sha".to_string(),
+            revision.short_commit_sha().to_string(),
+        ),
         ("commit_sha".to_string(), revision.commit_sha),
         (
             "distance_to_latest_tag".to_string(),
@@ -69,16 +73,13 @@ pub fn get_context(
     new_version_serialized: Option<&str>,
 ) -> impl Iterator<Item = (String, String)> {
     base_context(tag_and_revision)
-        .chain([
-            (
-                "current_version".to_string(),
-                current_version_serialized.unwrap_or_default().to_string(),
-            ),
-            (
-                "new_version".to_string(),
-                new_version_serialized.unwrap_or_default().to_string(),
-            ),
-        ])
+        .chain([(
+            "current_version".to_string(),
+            current_version_serialized.unwrap_or_default().to_string(),
+        )])
+        .chain(
+            new_version_serialized.map(|version| ("new_version".to_string(), version.to_string())),
+        )
         .chain(
             current_version
                 .map(|version| version.clone().into_iter())
