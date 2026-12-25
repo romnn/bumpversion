@@ -233,9 +233,9 @@ where
     /// The configured version already matches the latest tag.
     #[error("version {0} is already tagged")]
     AlreadyFinalized(String),
-    /// Parsed version string was empty or invalid.
-    #[error("version is empty")]
-    EmptyVersion,
+    /// The current or the new version does not match the `parse` pattern.
+    #[error(transparent)]
+    InvalidVersion(#[from] version::InvalidVersion),
     /// A configured setup hook failed.
     #[error("setup hook failed")]
     SetupHook(#[source] command::Error),
@@ -594,9 +594,7 @@ where
             current_version_serialized,
             parse_version_pattern,
             &version_spec,
-        );
-        // let current_version = self.current_version()?;
-        let current_version = current_version.ok_or_else(|| BumpError::EmptyVersion)?;
+        )?;
 
         self.logger
             .log(Verbosity::Low, &format!("{}", "[current version]".blue()));
@@ -622,14 +620,13 @@ where
                     component = comp_name.to_string(),
                     "attempting to increment version component"
                 );
-                current_version.bump(comp_name).map_err(Into::into)
+                current_version.bump(comp_name)?
             }
             Bump::NewVersion(new_version) => {
                 tracing::info!(new_version, "parse new version");
-                version::Version::parse(new_version, parse_version_pattern, &version_spec)
-                    .ok_or_else(|| BumpError::EmptyVersion)
+                version::Version::parse(new_version, parse_version_pattern, &version_spec)?
             }
-        }?;
+        };
 
         tracing::info!(new_version = new_version.to_string(), "next version");
 
@@ -707,11 +704,9 @@ where
             current_version_serialized,
             parse_version_pattern,
             &version_spec,
-        )
-        .ok_or(BumpError::EmptyVersion)?;
+        )?;
         let new_version =
-            version::Version::parse(new_version_serialized, parse_version_pattern, &version_spec)
-                .ok_or(BumpError::EmptyVersion)?;
+            version::Version::parse(new_version_serialized, parse_version_pattern, &version_spec)?;
 
         let context: HashMap<String, String> = context::get_context(
             Some(&self.tag_and_revision),

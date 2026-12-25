@@ -663,6 +663,84 @@ fn test_ini_config_updates_current_version() -> eyre::Result<()> {
     Ok(())
 }
 
+/// Whitespace and comments in `parse` only lay it out, wherever it comes from.
+#[test]
+fn test_parse_can_be_spread_over_lines() -> eyre::Result<()> {
+    let parse = indoc! {r"
+
+          (?P<major>\d+)\.   # breaking changes
+          (?P<minor>\d+)\.
+          (?P<patch>\d+)
+    "};
+    let toml = indoc! {"
+        [tool.bumpversion]
+        current_version = '1.0.0'
+    "};
+    let ini = indoc! {"
+        [bumpversion]
+        current_version = 1.0.0
+    "};
+    // An indented line continues the value above it.
+    let indented = parse.replace('\n', "\n  ");
+    for (name, config, args) in [
+        (
+            ".bumpversion.toml",
+            format!("{toml}parse = '''{parse}'''\n"),
+            vec![],
+        ),
+        (
+            ".bumpversion.cfg",
+            format!("{ini}parse ={indented}"),
+            vec![],
+        ),
+        (
+            ".bumpversion.toml",
+            toml.to_string(),
+            vec!["--parse", parse],
+        ),
+    ] {
+        let temp = repo_with(name, &config)?;
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(temp.path())
+            .args(&args)
+            .args(["show-bump", "patch"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("1.0.1"));
+    }
+    Ok(())
+}
+
+/// A version that `parse` does not match is named together with the pattern.
+#[test]
+fn test_version_that_parse_does_not_match() -> eyre::Result<()> {
+    let config = indoc! {"
+        [tool.bumpversion]
+        current_version = '1.0'
+    "};
+    let temp = repo_with(".bumpversion.toml", config)?;
+    for args in [
+        &["--allow-dirty", "patch"][..],
+        &[
+            "--allow-dirty",
+            "--current-version=1.0.0",
+            "--new-version=1.0",
+            "patch",
+        ],
+        &["show-bump", "patch"],
+    ] {
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(temp.path())
+            .args(args)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(
+                r#"version "1.0" does not match `parse`: (?P<major>\d+)\.(?P<minor>\d+)"#,
+            ));
+    }
+    Ok(())
+}
+
 /// `RUST_LOG` was passed to `with_env_var`, which expects a variable *name*, so
 /// every setting failed to resolve and fell back to the defaults.
 #[test]

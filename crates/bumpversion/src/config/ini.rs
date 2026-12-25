@@ -201,91 +201,27 @@ pub fn as_format_string(value: ini::Spanned<String>) -> Result<PythonFormatStrin
 #[inline]
 pub fn as_regex(value: ini::Spanned<String>) -> Result<config::Regex, ParseError> {
     let ini::Spanned { inner, span } = value;
-    // let inner = inner.replace("\\\\", "\\");
-    // let inner = f_string::parser::escape_double_curly_braces(&inner).unwrap_or(inner);
-    regex::Regex::new(&inner)
-        .map(Into::into)
-        .map_err(|source| ParseError::InvalidRegex {
-            source,
-            message: format!("invalid regular expression: {inner:?}"),
-            span,
-        })
+    inner.parse().map_err(|source| ParseError::InvalidRegex {
+        source,
+        message: format!("invalid regular expression: {inner:?}"),
+        span,
+    })
 }
 
-/// Parse a list of strings from an INI value while preserving the input span.
+/// Parse a list from an INI value, which has an item on each line or commas between them.
 ///
-/// # Errors
-///
-/// Returns [`ParseError::UnexpectedType`] if the value has no list delimiter and a single value is
-/// not allowed.
-#[inline]
-pub fn as_spanned_string_array(
-    value: ini::Spanned<String>,
-    allow_single_value: bool,
-) -> Result<Vec<ini::Spanned<String>>, ParseError> {
-    let ini::Spanned { inner, span } = value;
-    // TODO(roman): how to keep spans here?
-    if inner.contains('\n') {
-        Ok(inner
-            .trim()
-            .lines()
-            .map(ToString::to_string)
-            .map(|inner| ini::Spanned::new(span.clone(), inner))
-            .collect())
-    } else if inner.contains(',') {
-        Ok(inner
-            .trim()
-            .split(',')
-            .map(ToString::to_string)
-            .map(|inner| ini::Spanned::new(span.clone(), inner))
-            .collect())
-    } else if allow_single_value {
-        Ok(vec![ini::Spanned::new(span, inner)])
-    } else {
-        Err(ParseError::UnexpectedType {
-            message: "expected a list".to_string(),
-            expected: vec![ValueKind::Array],
-            span,
-        })
-    }
-}
-
-/// Parse a list of strings from an INI value.
-///
-/// # Errors
-///
-/// Returns [`ParseError::UnexpectedType`] if the value has no list delimiter and a single value is
-/// not allowed.
-#[inline]
-pub fn as_string_array(
-    value: ini::Spanned<String>,
-    allow_single_value: bool,
-) -> Result<Vec<String>, ParseError> {
-    let ini::Spanned { inner, span } = value;
-    if inner.contains('\n') {
-        Ok(inner.trim().lines().map(ToString::to_string).collect())
-    } else if inner.contains(',') {
-        Ok(inner.trim().split(',').map(ToString::to_string).collect())
-    } else if allow_single_value {
-        Ok(vec![inner])
-    } else {
-        Err(ParseError::UnexpectedType {
-            message: "expected a list".to_string(),
-            expected: vec![ValueKind::Array],
-            span,
-        })
-    }
-}
-
-/// Treat the string literal `None` as absence.
+/// A trailing comma, a blank line or an empty value is no item.
 #[inline]
 #[must_use]
-pub fn as_optional(value: ini::Spanned<String>) -> Option<ini::Spanned<String>> {
-    if value.as_ref() == "None" {
-        None
-    } else {
-        Some(value)
-    }
+pub fn as_array(value: &ini::Spanned<String>) -> Vec<ini::Spanned<String>> {
+    let ini::Spanned { inner, span } = value;
+    // A value that starts below its key has a line break, so a comma belongs to its only item.
+    let separator = if inner.contains('\n') { '\n' } else { ',' };
+    let items = inner.split(separator).map(str::trim);
+    items
+        .filter(|item| !item.is_empty())
+        .map(|item| ini::Spanned::new(span.clone(), item.to_string()))
+        .collect()
 }
 
 /// A section of the config, which keeps track of the options that are read from it.
@@ -330,9 +266,28 @@ impl<'a> ConfigSection<'a> {
     }
 }
 
+/// Returns the value of an option unless it is `None`.
+fn unless_none(value: Option<&ini::Spanned<String>>) -> Option<&ini::Spanned<String>> {
+    value.filter(|value| value.as_ref().trim() != "None")
+}
+
+/// Returns `value` without the whitespace around it, such as the line break of a value that starts
+/// below its key.
+fn trimmed(value: &ini::Spanned<String>) -> ini::Spanned<String> {
+    ini::Spanned::new(value.span.clone(), value.as_ref().trim().to_string())
+}
+
 /// Returns the value of option `key`, which the section sets or inherits.
 fn get_option(section: &mut ConfigSection<'_>, key: &'static str) -> Option<ini::Spanned<String>> {
-    section.get(key).cloned().and_then(as_optional)
+    unless_none(section.get(key)).map(trimmed)
+}
+
+/// Returns the items of option `key`, which the section sets or inherits.
+fn get_optional_array(
+    section: &mut ConfigSection<'_>,
+    key: &'static str,
+) -> Option<Vec<ini::Spanned<String>>> {
+    unless_none(section.get(key)).map(as_array)
 }
 
 /// Returns the value of option `key`, which can also be set under the name `alias`.
@@ -343,23 +298,19 @@ fn get_option_with_alias(
     key: &'static str,
     alias: &'static str,
 ) -> Option<ini::Spanned<String>> {
-    section
+    let value = section
         .get_own(key)
         .or(section.get_own(alias))
         .or(section.get(key))
-        .or(section.get(alias))
-        .cloned()
-        .and_then(as_optional)
+        .or(section.get(alias));
+    unless_none(value).map(trimmed)
 }
 
 fn parse_part_config(value: &mut ConfigSection<'_>) -> Result<VersionComponentSpec, ParseError> {
     let independent = get_optional_bool(value, "independent")?;
 
     let optional_value = get_option(value, "optional_value").map(ini::Spanned::into_inner);
-    let values = get_option(value, "values")
-        .map(|value| as_string_array(value, false))
-        .transpose()?
-        .unwrap_or_default();
+    let values = get_optional_string_array(value, "values").unwrap_or_default();
 
     let first_value = get_option(value, "first_value").map(ini::Spanned::into_inner);
     let always_increment = get_optional_bool(value, "always_increment")?.unwrap_or_default();
@@ -387,18 +338,26 @@ fn get_optional_bool(
 fn get_optional_string_array(
     value: &mut ConfigSection<'_>,
     key: &'static str,
-) -> Result<Option<Vec<String>>, ParseError> {
-    get_option(value, key)
-        .map(|value| as_string_array(value, true))
-        .transpose()
+) -> Option<Vec<String>> {
+    let items = get_optional_array(value, key)?;
+    Some(items.into_iter().map(ini::Spanned::into_inner).collect())
 }
 
 fn get_optional_path_array(
     value: &mut ConfigSection<'_>,
     key: &'static str,
-) -> Result<Option<Vec<PathBuf>>, ParseError> {
-    Ok(get_optional_string_array(value, key)?
-        .map(|values| values.into_iter().map(PathBuf::from).collect()))
+) -> Option<Vec<PathBuf>> {
+    let items = get_optional_string_array(value, key)?;
+    Some(items.into_iter().map(PathBuf::from).collect())
+}
+
+fn get_optional_format_strings(
+    value: &mut ConfigSection<'_>,
+    key: &'static str,
+) -> Result<Option<Vec<PythonFormatString>>, ParseError> {
+    get_optional_array(value, key)
+        .map(|items| items.into_iter().map(as_format_string).collect())
+        .transpose()
 }
 
 /// The `[bumpversion]` section of an INI document.
@@ -421,16 +380,7 @@ fn parse_global_config(value: &mut ConfigSection<'_>) -> Result<GlobalSection, P
     let allow_dirty = get_optional_bool(value, "allow_dirty")?;
     let parse_version_pattern = get_option(value, "parse").map(as_regex).transpose()?;
 
-    let serialize_version_patterns = get_option(value, "serialize")
-        .map(|value| as_spanned_string_array(value, true))
-        .transpose()?
-        .map(|patterns| {
-            patterns
-                .into_iter()
-                .map(as_format_string)
-                .collect::<Result<_, _>>()
-        })
-        .transpose()?;
+    let serialize_version_patterns = get_optional_format_strings(value, "serialize")?;
 
     let replace = get_option(value, "replace").map(ini::Spanned::into_inner);
 
@@ -457,12 +407,12 @@ fn parse_global_config(value: &mut ConfigSection<'_>) -> Result<GlobalSection, P
     let commit_args = get_option(value, "commit_args").map(ini::Spanned::into_inner);
 
     // extra stuff
-    let setup_hooks = get_optional_string_array(value, "setup_hooks")?;
-    let pre_commit_hooks = get_optional_string_array(value, "pre_commit_hooks")?;
-    let post_commit_hooks = get_optional_string_array(value, "post_commit_hooks")?;
-    let included_paths = get_optional_path_array(value, "included_paths")?;
-    let excluded_paths = get_optional_path_array(value, "excluded_paths")?;
-    let additional_files = get_optional_path_array(value, "additional_files")?;
+    let setup_hooks = get_optional_string_array(value, "setup_hooks");
+    let pre_commit_hooks = get_optional_string_array(value, "pre_commit_hooks");
+    let post_commit_hooks = get_optional_string_array(value, "post_commit_hooks");
+    let included_paths = get_optional_path_array(value, "included_paths");
+    let excluded_paths = get_optional_path_array(value, "excluded_paths");
+    let additional_files = get_optional_path_array(value, "additional_files");
 
     Ok(GlobalSection {
         current_version_span,
@@ -503,31 +453,18 @@ fn parse_file_config(value: &mut ConfigSection<'_>) -> Result<FileConfig, ParseE
         .transpose()?;
     let regex = get_optional_bool(value, "regex")?;
     let parse_version_pattern = get_option(value, "parse").map(as_regex).transpose()?;
-    let serialize_version_patterns = get_option(value, "serialize")
-        .map(|value| as_spanned_string_array(value, true))
-        .transpose()?
-        .map(|patterns| {
-            patterns
-                .into_iter()
-                .map(as_format_string)
-                .collect::<Result<_, _>>()
-        })
-        .transpose()?;
+    let serialize_version_patterns = get_optional_format_strings(value, "serialize")?;
 
     let replace = get_option(value, "replace").map(ini::Spanned::into_inner);
 
     // An inherited `ignore_missing_files` is the setting of the global section.
     let ignore_missing_file = value
         .get_own("ignore_missing_files")
-        .or(value.get("ignore_missing_file"))
-        .cloned()
-        .and_then(as_optional)
-        .as_ref()
-        .map(as_bool)
-        .transpose()?;
+        .or(value.get("ignore_missing_file"));
+    let ignore_missing_file = unless_none(ignore_missing_file).map(as_bool).transpose()?;
     let ignore_missing_version = get_optional_bool(value, "ignore_missing_version")?;
-    let include_bumps = get_optional_string_array(value, "include_bumps")?;
-    let exclude_bumps = get_optional_string_array(value, "exclude_bumps")?;
+    let include_bumps = get_optional_string_array(value, "include_bumps");
+    let exclude_bumps = get_optional_string_array(value, "exclude_bumps");
 
     Ok(FileConfig {
         parse_version_pattern,
@@ -749,6 +686,8 @@ mod tests {
     };
     use codespan_reporting::diagnostic::Diagnostic;
     use color_eyre::eyre;
+    use similar_asserts::assert_eq as sim_assert_eq;
+    use std::path::PathBuf;
 
     type ParseIniResult = (
         Result<Option<Config>, super::ParseError>,
@@ -824,6 +763,53 @@ mod tests {
             components: [].into_iter().collect(),
         };
         similar_asserts::assert_eq!(config, Some(expected));
+        Ok(())
+    }
+
+    /// The whitespace around a value or a list item is not part of it, and a comma splits only a
+    /// list that is on the line of its key.
+    #[test]
+    fn whitespace_around_ini_values() -> eyre::Result<()> {
+        let config = indoc::indoc! {"
+            [bumpversion]
+            additional_files = NOTES.md, CHANGES.md,
+            included_paths =
+            pre_commit_hooks =
+                echo one, two
+            message =
+                Release {new_version}
+
+            [bumpversion:part:stage]
+            values = alpha, final
+
+            [bumpversion:part:build]
+            values =
+                one
+                two
+
+            [bumpversion:file:CHANGES.md]
+            search = Unreleased
+            replace =
+                Unreleased
+                {new_version}
+        "};
+        let (config, _, _) = parse_ini(config, &BufferedPrinter::default())?;
+        let config = config?.ok_or_else(|| eyre::eyre!("no config"))?;
+
+        let files = ["NOTES.md", "CHANGES.md"].map(PathBuf::from);
+        sim_assert_eq!(config.global.additional_files.as_deref(), Some(&files[..]));
+        sim_assert_eq!(config.global.included_paths.as_deref(), Some(&[][..]));
+        let hooks = ["echo one, two".to_string()];
+        sim_assert_eq!(config.global.pre_commit_hooks.as_deref(), Some(&hooks[..]));
+        let message = PythonFormatString::parse("Release {new_version}")?;
+        sim_assert_eq!(config.global.commit_message, Some(message));
+        sim_assert_eq!(config.components["stage"].values, ["alpha", "final"]);
+        sim_assert_eq!(config.components["build"].values, ["one", "two"]);
+        let replace = config.files[0].1.replace.as_deref();
+        let expected = indoc::indoc! {"
+            Unreleased
+            {new_version}"};
+        sim_assert_eq!(replace, Some(expected));
         Ok(())
     }
 

@@ -465,16 +465,33 @@ impl<'a> IntoIterator for &'a Version {
     }
 }
 
+/// A version that the `parse` pattern does not match.
+#[derive(thiserror::Error, Debug)]
+#[error("version {version:?} does not match `parse`: {pattern}")]
+pub struct InvalidVersion {
+    version: String,
+    pattern: String,
+}
+
 impl Version {
     /// Parse a version string into a Version object.
-    #[must_use]
-    pub fn parse(value: &str, regex: &regex::Regex, version_spec: &VersionSpec) -> Option<Self> {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidVersion`] if `regex` finds no component in `value`.
+    pub fn parse(
+        value: &str,
+        regex: &regex::Regex,
+        version_spec: &VersionSpec,
+    ) -> Result<Self, InvalidVersion> {
         let parsed = parse_raw_version(value, regex);
         if parsed.is_empty() {
-            return None;
+            return Err(InvalidVersion {
+                version: value.to_string(),
+                pattern: regex.to_string(),
+            });
         }
-        let version = version_spec.build(&parsed);
-        Some(version)
+        Ok(version_spec.build(&parsed))
     }
 
     /// Serialize the version using one of the given serialization patterns.
@@ -829,21 +846,6 @@ fn parse_raw_version<'a>(version: &'a str, pattern: &'a regex::Regex) -> RawVers
     parsed
 }
 
-// /// Parse a version string into a Version object.
-// #[must_use]
-// pub fn parse_version(
-//     value: &str,
-//     regex: &regex::Regex,
-//     version_spec: &VersionSpec,
-// ) -> Option<Version> {
-//     let parsed = parse_raw_version(value, regex);
-//     if parsed.is_empty() {
-//         return None;
-//     }
-//     let version = version_spec.build(&parsed);
-//     Some(version)
-// }
-
 #[cfg(test)]
 mod tests {
     use crate::{
@@ -897,8 +899,7 @@ mod tests {
         let version_spec = VersionSpec::from_components(components);
 
         let current_version =
-            Version::parse("0.0.4", &config.global.parse_version_pattern, &version_spec)
-                .ok_or_else(|| eyre::eyre!("expected current version to parse"))?;
+            Version::parse("0.0.4", &config.global.parse_version_pattern, &version_spec)?;
 
         let new_version = current_version.bump("minor")?;
         let ctx = HashMap::<String, String>::new();

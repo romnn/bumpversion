@@ -18,6 +18,17 @@ parse = '(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)'
 serialize = ["{major}.{minor}.{patch}"]
 ```
 
+A long `parse` can be spread over several lines. Whitespace in it is ignored, and so is everything from
+a `#` to the end of its line. Write a space or a `#` that belongs to the version as `\ ` or `\#`.
+
+```toml {title=".bumpversion.toml"}
+parse = '''
+  (?P<major>\d+)\.   # breaking changes
+  (?P<minor>\d+)\.
+  (?P<patch>\d+)
+'''
+```
+
 Because `parse` defines the components, changing it changes what you can bump. There is no fixed list
 of component names. A group called `release` in `parse` makes `bumpversion bump release` work.
 
