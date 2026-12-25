@@ -23,7 +23,7 @@
 //!
 //! // find and parse configuration
 //! // `None` searches the default candidate names; `Some(path)` reads just that file
-//! let (config_file, mut config) = bumpversion::find_config(
+//! let (config_file, config) = bumpversion::find_config(
 //!   &repo_path,
 //!   None,
 //!   &Default::default(),
@@ -34,11 +34,8 @@
 //! let repo = GitRepository::open(&repo_path)?;
 //! let components = config::version::version_component_configs(&config);
 //!
-//! // build resolved file map
-//! let file_map = bumpversion::files::resolve_files_from_config(
-//!   &mut config,
-//!   repo.path(),
-//! )?;
+//! // find the files to change
+//! let file_map = bumpversion::files::resolve_files(&config, &[], false, repo.path())?;
 //!
 //! let TagAndRevision { tag, revision } =
 //!   repo.latest_tag_and_revision(
@@ -266,6 +263,11 @@ where
     /// Git does not accept the rendered `tag_name`.
     #[error("tag_name renders to {0:?}, which is not a valid tag name")]
     InvalidTagName(String),
+    /// The repository already has the tag that the release would create.
+    ///
+    /// Nothing was written yet.
+    #[error("tag {0:?} already exists")]
+    TagExists(String),
     /// `commit_args` cannot be split like a shell command line.
     #[error("commit_args has an unclosed quote or a trailing backslash: {0}")]
     InvalidCommitArgs(String),
@@ -344,7 +346,7 @@ pub struct BumpVersion<VCS, L> {
     pub logger: L,
     /// Metadata about the current tag and repository revision.
     pub tag_and_revision: TagAndRevision,
-    /// Mapping of files to their associated version change instructions.
+    /// The files to change and how, see [`files::resolve_files`].
     pub file_map: FileMap,
     /// Component definitions for parsing and serializing versions.
     pub components: config::version::VersionComponentConfigs,
@@ -362,10 +364,6 @@ where
     VCS: VersionControlSystem,
     L: logging::Log,
 {
-    fn configured_files(&self) -> FileMap {
-        files::files_to_modify(&self.config, self.file_map.clone()).collect()
-    }
-
     /// The files that hold the version: the configured files and the config file.
     ///
     /// Git stages a symlink as the link it is, so the file that it leads to is listed as well.
@@ -450,6 +448,10 @@ where
             if !is_valid.map_err(BumpError::CheckTagName)? {
                 return Err(BumpError::InvalidTagName(name));
             }
+            let existing_tags = self.repo.tags().await.map_err(BumpError::CheckTagName)?;
+            if existing_tags.contains(&name) {
+                return Err(BumpError::TagExists(name));
+            }
             let message = global.tag_message.format(context, true)?;
             Some(ReleaseTag { name, message })
         } else {
@@ -478,7 +480,7 @@ where
             tracing::info!("dry run active, won't touch any files.");
         }
 
-        let mut configured_files = self.configured_files();
+        let mut configured_files = self.file_map.clone();
 
         // filter the files that are not valid for this bump
         if let Bump::Component(version_component_to_bump) = bump {
@@ -721,7 +723,7 @@ where
         .collect();
         let release = self.release(&context).await?;
         let version_files = self
-            .version_files(&self.configured_files())
+            .version_files(&self.file_map)
             .map_err(files::ReplaceVersionError::from)?;
 
         self.run_pre_commit_hooks(
@@ -785,6 +787,7 @@ where
                         changes,
                         current_version,
                         new_version,
+                        &self.config.global.serialize_version_patterns,
                         ctx,
                     )?;
                 }
@@ -939,39 +942,25 @@ where
 
             tracing::info!(msg = tag_message, name = tag_name, "tag");
 
-            let existing_tags = self.repo.tags().await.map_err(BumpError::Tag)?;
-
             self.logger
                 .log(Verbosity::Low, &format!("{}", "[tag]".magenta()));
-
-            if existing_tags.contains(tag_name) {
-                self.logger.log(
-                    Verbosity::Low,
-                    &format!(
-                        "\t{}",
-                        format!("tag {tag_name} already exists and will not be created").dimmed()
-                    ),
-                );
-                tracing::warn!("tag {tag_name:?} already exists and will not be created");
-            } else {
-                self.logger.log(
-                    Verbosity::Low,
-                    &format!("\t{}{}", "tag = ".dimmed(), tag_name.yellow()),
-                );
-                self.logger.log(
-                    Verbosity::Low,
-                    &format!("\t{}{}", "message = ".dimmed(), tag_message.yellow()),
-                );
-                self.logger.log(
-                    Verbosity::Low,
-                    &format!("\t{}{}", "sign = ".dimmed(), sign_tag.to_string().yellow()),
-                );
-                if !self.config.global.dry_run {
-                    self.repo
-                        .tag(tag_name.as_str(), Some(tag_message), sign_tag)
-                        .await
-                        .map_err(BumpError::Tag)?;
-                }
+            self.logger.log(
+                Verbosity::Low,
+                &format!("\t{}{}", "tag = ".dimmed(), tag_name.yellow()),
+            );
+            self.logger.log(
+                Verbosity::Low,
+                &format!("\t{}{}", "message = ".dimmed(), tag_message.yellow()),
+            );
+            self.logger.log(
+                Verbosity::Low,
+                &format!("\t{}{}", "sign = ".dimmed(), sign_tag.to_string().yellow()),
+            );
+            if !self.config.global.dry_run {
+                self.repo
+                    .tag(tag_name.as_str(), Some(tag_message), sign_tag)
+                    .await
+                    .map_err(BumpError::Tag)?;
             }
         }
         Ok(())

@@ -10,11 +10,11 @@ use std::path::PathBuf;
 #[derive(clap::Parser, Debug, Clone)]
 pub enum SubCommand {
     #[clap(name = "major")]
-    Major,
+    Major(FileArgs),
     #[clap(name = "minor")]
-    Minor,
+    Minor(FileArgs),
     #[clap(name = "patch")]
-    Patch,
+    Patch(FileArgs),
     /// Commit and tag an already-applied version bump without replacing versions.
     #[clap(name = "finalize")]
     Finalize,
@@ -46,8 +46,14 @@ pub struct BumpOptions {
     #[arg(help = "The version component to bump")]
     pub component: String,
 
-    #[arg()]
-    pub args: Vec<String>,
+    #[command(flatten)]
+    pub files: FileArgs,
+}
+
+#[derive(clap::Args, Debug, Clone)]
+pub struct FileArgs {
+    #[arg(help = "Files to change besides the configured ones")]
+    pub files: Vec<PathBuf>,
 }
 
 /// Logging flags to `#[command(flatten)]` into your CLI
@@ -473,7 +479,7 @@ pub enum Error {
     ParsePattern(#[source] regex::Error),
 }
 
-/// Split the positional arguments into the component to bump and the files to include.
+/// Split the positional arguments into the component to bump and the files to change.
 ///
 /// # Errors
 ///
@@ -487,19 +493,17 @@ pub fn parse_positional_arguments(
     let mut bump: Option<String> = None;
 
     if let Some(command) = &options.command {
-        match command {
-            SubCommand::Major => bump = Some("major".to_string()),
-            SubCommand::Minor => bump = Some("minor".to_string()),
-            SubCommand::Patch => bump = Some("patch".to_string()),
-            SubCommand::Bump(opts) => {
-                bump = Some(opts.component.clone());
-                cli_files.extend(opts.args.iter().map(PathBuf::from));
-            }
+        let (component, FileArgs { files }) = match command {
+            SubCommand::Major(files) => ("major", files),
+            SubCommand::Minor(files) => ("minor", files),
+            SubCommand::Patch(files) => ("patch", files),
+            SubCommand::Bump(options) => (options.component.as_str(), &options.files),
             SubCommand::Finalize | SubCommand::Show(_) | SubCommand::ShowBump(_) => {
-                // These commands don't produce a 'bump' action or files in the same way
-                // They are handled separately in common.rs
+                return Ok((None, vec![]));
             }
-        }
+        };
+        bump = Some(component.to_string());
+        cli_files.clone_from(files);
     } else if !options.args.is_empty() {
         // No subcommand, check legacy args
         // first, check for invalid flags in the args

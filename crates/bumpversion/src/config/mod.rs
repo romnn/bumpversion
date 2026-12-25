@@ -195,6 +195,8 @@ pub struct FinalizedConfig {
     pub global: global::GlobalConfigFinalized,
     /// Finalized per-file configurations.
     pub files: Vec<(InputFile, file::FinalizedFileConfig)>,
+    /// What the global settings say about a file without an entry of its own.
+    pub file_defaults: file::FinalizedFileConfig,
     /// Version component specifications.
     pub components: version::VersionComponentConfigs,
 }
@@ -231,7 +233,10 @@ impl Config {
     #[must_use]
     pub fn finalize(mut self) -> FinalizedConfig {
         self.merge_file_configs_with_global_config();
+        let mut file_defaults = FileConfig::empty();
+        file_defaults.merge_with(&self.global);
         FinalizedConfig {
+            file_defaults: file_defaults.finalize(),
             global: self.global.finalize(),
             files: self
                 .files

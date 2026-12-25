@@ -91,8 +91,8 @@ package. Matched files are processed in sorted order, and adding a package needs
 
 ```toml {title=".bumpversion.toml"}
 [[tool.bumpversion.files]]
-glob = "packages/*/package.json"
-glob_exclude = ["packages/internal/package.json"]
+glob = "packages/**/package.json"
+glob_exclude = ["packages/vendor/**"]
 ```
 
 How patterns match:
@@ -101,6 +101,9 @@ How patterns match:
   spelled on a file system that distinguishes case.
 - A `*` matches within one directory level, so `packages/*/package.json` does not reach
   `packages/x/y/package.json`. A `**` matches at any depth.
+- A wildcard skips hidden files and directories, so `**/package.json` does not reach
+  `.next/package.json`. Spell out the dot to match them, as in `.github/*.yaml`. `glob_exclude` does
+  not need that.
 - A glob is relative to the directory `bumpversion` runs in, or to the one `--dir` names.
 - A glob that matches nothing is a warning, not an error. Only a literal `filename` fails when its file is
   missing.

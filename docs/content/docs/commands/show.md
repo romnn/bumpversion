@@ -58,8 +58,8 @@ Most [placeholders]({{< ref "/docs/configuration/reference.md#placeholders" >}})
 `new_version` variable is empty during a `show`, because no bump is in progress. Use `show-bump` for the
 next version.
 
-`show files` lists the files that the configuration resolves to, one path per line. It is the quickest
-way to check that a `glob` matches what you expected. The paths are absolute:
+`show files` lists the files that a bump rewrites besides the config file, one path per line. It is the
+quickest way to check that a `glob` matches what you expected. The paths are absolute:
 
 ```console
 $ bumpversion show files

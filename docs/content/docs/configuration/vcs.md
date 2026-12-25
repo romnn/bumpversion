@@ -80,8 +80,8 @@ tag_name = "release/{new_version}"
 
 A project that tags without the `v` prefix sets `tag_name = "{new_version}"`.
 
-If the tag already exists, the report says so, and `bumpversion` warns and does not create the tag.
-The commit is still made.
+If the tag already exists, the bump stops before it changes anything. Delete the tag if it is left from
+a release that was undone, or pass `--no-tag`.
 
 ## Signing
 

@@ -1912,7 +1912,7 @@ pub mod tests {
             },
         );
 
-        let mut config = config.finalize();
+        let config = config.finalize();
         let component_configs = config::version::version_component_configs(&config);
         sim_assert_eq!(
             &component_configs,
@@ -1969,7 +1969,7 @@ pub mod tests {
         ] {
             std::fs::write(root.join(file), "")?;
         }
-        let file_map = crate::files::resolve_files_from_config(&mut config, &root)?;
+        let file_map = crate::files::resolve_files(&config, &[], false, &root)?;
 
         sim_assert_eq!(
             file_map.into_iter().collect::<Vec<_>>(),

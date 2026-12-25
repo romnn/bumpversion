@@ -6,7 +6,7 @@ use crate::{
     f_string::{self, PythonFormatString},
     version::{self, Version},
 };
-use indexmap::{IndexMap, map::Entry};
+use indexmap::{IndexMap, IndexSet, map::Entry};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
@@ -74,7 +74,8 @@ pub enum ReplaceVersionError {
 
 /// Apply `changes` to the pending content of a file, on top of the changes already made to it.
 ///
-/// `ctx` holds the current version as the config spells it.
+/// `ctx` holds the versions as the config spells them, and `serialize_version_patterns` are the
+/// ones that the config is written with.
 ///
 /// # Errors
 ///
@@ -86,6 +87,7 @@ pub fn replace_version<K, V, S>(
     changes: &[FinalizedFileConfig],
     current_version: &Version,
     new_version: &Version,
+    serialize_version_patterns: &[PythonFormatString],
     ctx: &HashMap<K, V, S>,
 ) -> Result<(), ReplaceVersionError>
 where
@@ -111,39 +113,48 @@ where
 
         let replace = PythonFormatString::parse(&change.replace)?.format(&ctx, true)?;
 
-        // With `current_version = "1.2"`, a file can hold `1.2` although it serializes `1.2.0`.
-        let mut is_found = false;
-        for spelling in std::iter::once(as_serialized.as_str()).chain(as_configured) {
+        // A file can hold the version as it is serialized or as the config spells it, such as
+        // `1.2` and `1.2.0`.
+        let mut spellings = vec![as_serialized.as_str()];
+        spellings.extend(as_configured);
+        if change.serialize_version_patterns == serialize_version_patterns {
+            // Both are the same version, and one can be the beginning of the other.
+            spellings.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
+        }
+        let mut found = None;
+        for spelling in spellings {
             ctx.insert("current_version", spelling);
             let search = change.search.format(&ctx, true)?;
-            if !search.is_match(&modification.after) {
-                continue;
-            }
-            is_found = true;
-            let after = change
-                .search
-                .replace_all(&search, &modification.after, &replace)
-                .map_err(|source| ReplaceVersionError::Replacement {
-                    replace: replace.clone(),
-                    source,
-                })?;
-            if after != modification.after {
-                modification.after = after;
-                modification.replacements.push(Replacement {
-                    search: change.search.as_ref().format(&ctx, true)?,
-                    search_pattern: change.search.to_string(),
-                    replace,
-                    replace_pattern: change.replace.clone(),
-                });
+            if search.is_match(&modification.after) {
+                found = Some(search);
                 break;
             }
         }
-
-        if !is_found && !change.ignore_missing_version {
+        let Some(search) = found else {
+            if change.ignore_missing_version {
+                continue;
+            }
             ctx.insert("current_version", &as_serialized);
             return Err(ReplaceVersionError::VersionNotFound {
                 path: path.to_path_buf(),
                 search: change.search.as_ref().format(&ctx, true)?,
+            });
+        };
+
+        let after = change
+            .search
+            .replace_all(&search, &modification.after, &replace)
+            .map_err(|source| ReplaceVersionError::Replacement {
+                replace: replace.clone(),
+                source,
+            })?;
+        if after != modification.after {
+            modification.after = after;
+            modification.replacements.push(Replacement {
+                search: change.search.as_ref().format(&ctx, true)?,
+                search_pattern: change.search.to_string(),
+                replace,
+                replace_pattern: change.replace.clone(),
             });
         }
     }
@@ -417,12 +428,54 @@ pub enum Error {
     Io(#[from] IoError),
 }
 
-/// Match options shared by every glob pattern bumpversion expands.
+/// How every glob pattern matches paths.
 const GLOB_OPTIONS: glob::MatchOptions = glob::MatchOptions {
     case_sensitive: false,
-    require_literal_separator: false,
+    require_literal_separator: true,
     require_literal_leading_dot: false,
 };
+
+/// A glob pattern to match paths with, however either is spelled.
+struct GlobMatcher(glob::Pattern);
+
+impl GlobMatcher {
+    fn new(pattern: &str) -> Result<Self, glob::PatternError> {
+        let pattern = Self::normalize(Path::new(pattern));
+        glob::Pattern::new(&pattern.to_string_lossy()).map(Self)
+    }
+
+    /// Spell `path` without a `.`, a doubled separator or one at the end.
+    fn normalize(path: &Path) -> PathBuf {
+        let components = path.components();
+        components
+            .filter(|component| *component != Component::CurDir)
+            .collect()
+    }
+
+    fn matches(&self, path: &Path, options: glob::MatchOptions) -> bool {
+        self.0.matches_path_with(&Self::normalize(path), options)
+    }
+}
+
+/// Return the files and directories that `pattern` matches, sorted by path.
+///
+/// A wildcard does not match a leading dot, as in a shell.
+fn expand_glob(pattern: &str) -> Result<Vec<PathBuf>, GlobError> {
+    let matcher = GlobMatcher::new(pattern)?;
+    // Searching with this option would also skip `.config*`, which spells out the dot, and panic
+    // on a name that is not valid UTF-8.
+    let options = glob::MatchOptions {
+        require_literal_leading_dot: true,
+        ..GLOB_OPTIONS
+    };
+    let mut found: Vec<PathBuf> =
+        glob::glob_with(pattern, GLOB_OPTIONS)?.collect::<Result<_, _>>()?;
+    found.retain(|path| matcher.matches(path, options));
+    // `glob` yields the matches in an unspecified order, and they are changed and logged in
+    // this one.
+    found.sort();
+    Ok(found)
+}
 
 /// Whether `component` is the prefix or root of a path rather than a directory or file name.
 fn is_path_root(component: Component<'_>) -> bool {
@@ -463,13 +516,12 @@ fn literal_glob_prefix(base_dir: &Path) -> PathBuf {
     prefix
 }
 
-/// Parse an `additional_files` pattern, which is relative to `base_dir`.
-fn parse_additional_pattern(
-    pattern: &Path,
-    base_dir: &Path,
-) -> Result<glob::Paths, glob::PatternError> {
-    let pattern = literal_glob_prefix(base_dir).join(pattern);
-    glob::glob_with(&pattern.to_string_lossy(), GLOB_OPTIONS)
+/// Return an `additional_files` pattern, which is relative to `base_dir`, as an absolute one.
+fn absolute_pattern(pattern: &Path, base_dir: &Path) -> String {
+    let mut absolute = literal_glob_prefix(base_dir);
+    // One by one, because a canonical Windows path does not take a `/` for a separator.
+    absolute.extend(pattern.components());
+    absolute.to_string_lossy().into_owned()
 }
 
 /// Check the patterns among the `additional_files` entries without expanding them.
@@ -481,7 +533,7 @@ fn parse_additional_pattern(
 /// Returns [`GlobError::Pattern`] for the first pattern that is invalid.
 pub fn check_additional_files(entries: &[PathBuf], base_dir: &Path) -> Result<(), GlobError> {
     for entry in entries.iter().filter(|entry| is_glob_pattern(entry)) {
-        parse_additional_pattern(entry, base_dir)?;
+        GlobMatcher::new(&absolute_pattern(entry, base_dir))?;
     }
     Ok(())
 }
@@ -513,149 +565,116 @@ pub fn resolve_additional_files(
             });
             continue;
         }
-        let mut matches: Vec<PathBuf> =
-            parse_additional_pattern(entry, base_dir)?.collect::<Result<_, _>>()?;
+        let matches = expand_glob(&absolute_pattern(entry, base_dir))?;
         if matches.is_empty() {
             tracing::warn!(
                 "additional_files pattern {} did not match any files",
                 entry.display()
             );
         }
-        // Sorted: `glob` yields matches in an unspecified order, and the staged
-        // files are logged in the order they are resolved.
-        matches.sort();
         resolved.extend(matches);
     }
     Ok(resolved)
 }
 
-/// Return a list of file configurations that match the glob pattern
+/// Return the files that match `pattern` and none of the `exclude_patterns`, sorted by path.
 fn resolve_glob_files(
     pattern: &str,
     exclude_patterns: &[String],
 ) -> Result<Vec<PathBuf>, GlobError> {
-    let included: HashSet<PathBuf> =
-        glob::glob_with(pattern, GLOB_OPTIONS)?.collect::<Result<_, _>>()?;
-    if included.is_empty() {
+    let excluded: Vec<GlobMatcher> = exclude_patterns
+        .iter()
+        .map(|pattern| GlobMatcher::new(pattern))
+        .collect::<Result<_, _>>()?;
+    let mut files = expand_glob(pattern)?;
+    if files.is_empty() {
         tracing::warn!("glob {pattern} did not match any files");
     }
-
-    let excluded: HashSet<PathBuf> = exclude_patterns
-        .iter()
-        .map(|pattern| glob::glob_with(pattern, GLOB_OPTIONS))
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flat_map(std::iter::IntoIterator::into_iter)
-        .collect::<Result<_, _>>()?;
-
-    // Sorted: `glob` yields matches in an unspecified order and the set difference
-    // discards it entirely, so without this the files of one glob entry would be
-    // rewritten — and logged — in a different order on every run.
-    let mut matched: Vec<PathBuf> = included.difference(&excluded).cloned().collect();
-    matched.sort();
-    Ok(matched)
+    files.retain(|file| !excluded.iter().any(|glob| glob.matches(file, GLOB_OPTIONS)));
+    Ok(files)
 }
 
-/// Mapping from file paths to the changes that its entries make.
+/// Mapping from the paths of the files that a bump changes to the changes that their entries make.
 ///
-/// A path is the one that its `[[files]]` entry produces.
-/// `included_paths` and `excluded_paths` select it, and it is staged under that path.
+/// A path is the one that its `[[files]]` entry produces, and it is staged under that path.
 /// Several paths can lead to one file, which [`Modifications`] finds out when it reads them.
 pub type FileMap = IndexMap<PathBuf, Vec<FinalizedFileConfig>>;
 
-/// Build the file map from `config`, expanding glob patterns and relative paths.
+/// Return the path of the file that `path` leads to, which is the same for every path to it.
+///
+/// A path that leads to no file is only made absolute.
+fn resolve_path(path: &Path, base_dir: &Path) -> Result<PathBuf, IoError> {
+    let path = base_dir.join(path);
+    match path.canonicalize() {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(path),
+        resolved => resolved.map_err(|source| IoError::new(source, path)),
+    }
+}
+
+/// Find the files that a bump changes, expanding glob patterns and relative paths.
+///
+/// These are the `named` files and, unless `skip_configured` is set, the files of the entries in
+/// `config`, without its `excluded_paths` that are not among its `included_paths`.
+/// A named file without an entry is changed as the global settings say.
 ///
 /// A relative path is resolved under `base_dir`.
 /// A relative glob pattern is expanded in the current directory.
 ///
 /// # Errors
 ///
-/// Returns [`Error`] if a glob is invalid, a glob match cannot be read, or a relative path to an
-/// existing file cannot be canonicalized.
-pub fn resolve_files_from_config(
-    config: &mut config::FinalizedConfig,
+/// Returns [`Error`] if a glob is invalid, a glob match cannot be read, or the path to an existing
+/// file cannot be resolved.
+pub fn resolve_files(
+    config: &config::FinalizedConfig,
+    named: &[PathBuf],
+    skip_configured: bool,
     base_dir: &Path,
 ) -> Result<FileMap, Error> {
-    let files = config.files.drain(..);
-    let new_files: Vec<_> = files
-        .into_iter()
-        .map(|(file, file_config)| {
-            let new_files = match file {
-                InputFile::GlobPattern {
-                    pattern,
-                    exclude_patterns,
-                } => resolve_glob_files(&pattern, exclude_patterns.as_deref().unwrap_or_default()),
-                InputFile::Path(path) => Ok(vec![path.clone()]),
-            }?;
+    let mut files = FileMap::new();
+    for (file, changes) in &config.files {
+        let paths = match file {
+            InputFile::GlobPattern {
+                pattern,
+                exclude_patterns,
+            } => resolve_glob_files(pattern, exclude_patterns.as_deref().unwrap_or_default())?,
+            InputFile::Path(path) => vec![path.clone()],
+        };
+        for path in paths {
+            // An absolute path stays as it is written, because a setup hook can still change where
+            // it leads.
+            let path = if path.is_absolute() {
+                path
+            } else {
+                resolve_path(&path, base_dir)?
+            };
+            files.entry(path).or_default().push(changes.clone());
+        }
+    }
 
-            Ok(new_files
-                .into_iter()
-                .map(|file| {
-                    // An absolute path stays as it is written, so `excluded_paths` can name it
-                    // and a setup hook can still change where it leads.
-                    if file.is_absolute() {
-                        Ok(file)
-                    } else {
-                        let file = base_dir.join(&file);
-                        match file.canonicalize() {
-                            // `ignore_missing_files` decides about a path that leads to no file.
-                            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(file),
-                            resolved => resolved.map_err(|source| IoError::new(source, file)),
-                        }
-                    }
-                })
-                .map(move |file| file.map(|file| (file, file_config.clone()))))
-        })
-        .collect::<Result<_, Error>>()?;
+    let resolve_all = |paths: &[PathBuf]| -> Result<IndexSet<PathBuf>, IoError> {
+        let paths = paths.iter().map(|path| resolve_path(path, base_dir));
+        paths.collect()
+    };
+    let excluded = resolve_all(config.global.excluded_paths.as_deref().unwrap_or_default())?;
+    let included = resolve_all(config.global.included_paths.as_deref().unwrap_or_default())?;
+    let named = resolve_all(named)?;
 
-    let new_files = new_files.into_iter().flatten().try_fold(
-        IndexMap::<PathBuf, Vec<FinalizedFileConfig>>::new(),
-        |mut acc, res| {
-            let (file, config) = res?;
-            acc.entry(file).or_default().push(config);
-            Ok::<_, Error>(acc)
-        },
-    )?;
-    Ok(new_files)
-}
-
-/// Filter the `file_map` based on `config` include/exclude settings.
-pub fn files_to_modify(
-    config: &config::FinalizedConfig,
-    file_map: FileMap,
-) -> impl Iterator<Item = (PathBuf, Vec<FinalizedFileConfig>)> + use<'_> {
-    let excluded_paths_from_config: HashSet<&PathBuf> = config
-        .global
-        .excluded_paths
-        .as_deref()
-        .unwrap_or_default()
-        .iter()
-        .collect();
-
-    let included_paths_from_config: HashSet<&PathBuf> = config
-        .global
-        .included_paths
-        .as_deref()
-        .unwrap_or_default()
-        .iter()
-        .collect();
-
-    let included_files: HashSet<&PathBuf> = file_map
-        .keys()
-        .collect::<HashSet<&PathBuf>>()
-        .difference(&excluded_paths_from_config)
-        .copied()
-        .collect();
-
-    let included_files: HashSet<PathBuf> = included_paths_from_config
-        .union(&included_files)
-        .copied()
-        .cloned()
-        .collect();
-
-    file_map
-        .into_iter()
-        .filter(move |(file, _)| included_files.contains(file))
+    let mut configured = HashSet::new();
+    let mut selected = FileMap::new();
+    for (path, changes) in files {
+        let file = resolve_path(&path, base_dir)?;
+        let is_configured = included.contains(&file) || !excluded.contains(&file);
+        if named.contains(&file) || (is_configured && !skip_configured) {
+            selected.insert(path, changes);
+        }
+        configured.insert(file);
+    }
+    for file in named {
+        if !configured.contains(&file) {
+            selected.insert(file, vec![config.file_defaults.clone()]);
+        }
+    }
+    Ok(selected)
 }
 
 #[cfg(test)]
