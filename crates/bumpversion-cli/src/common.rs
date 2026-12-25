@@ -110,7 +110,7 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
     let printer = bumpversion::diagnostics::Printer::stderr(color_choice.into());
 
     let cli_overrides = options::global_cli_config(&options)?;
-    let (config_file, mut config) =
+    let (config_file, config) =
         bumpversion::find_config(&dir, config_file.as_deref(), &cli_overrides, &printer)
             .await?
             .ok_or_else(|| match &config_file {
@@ -156,18 +156,9 @@ pub async fn bumpversion(mut options: options::Options) -> Result<(), Error> {
         release_config_file(&repo, config_file).await?
     };
 
-    // build resolved file map
-    let file_map = bumpversion::files::resolve_files_from_config(&mut config, repo.path())?;
-
-    if options.no_configured_files == Some(true) {
-        config.global.excluded_paths = Some(file_map.keys().cloned().collect());
-    }
-
-    if !cli_files.is_empty() {
-        // file_map.extend(cli_files);
-        // config.add_files(files);
-        config.global.included_paths = Some(cli_files);
-    }
+    let skip_configured = options.no_configured_files == Some(true);
+    let file_map =
+        bumpversion::files::resolve_files(&config, &cli_files, skip_configured, repo.path())?;
 
     let verbosity: bumpversion::logging::Verbosity = if options.verbosity.quiet > 0 {
         bumpversion::logging::Verbosity::Off

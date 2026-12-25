@@ -41,7 +41,12 @@
 - **Breaking: A bump stops before it rewrites anything when a configured file does not contain the searched text**, as in bump-my-version. The release used to go ahead without that file. Set `ignore_missing_version = true` or pass `--ignore-missing-version` to allow it.
 - **A bump no longer resets a component with `always_increment`.** A patch bump of `1.2.3+45` used to give `1.2.4+0` instead of `1.2.4+46`.
 - **A bump resets the components behind an `independent` one.** They used to keep their values.
-- **A file that holds the version as the config spells it is bumped.** With `current_version = "1.2"` and a `serialize` that writes `1.2.0`, a file with `1.2` used to stay as it was.
+- **A file that holds the version as the config spells it is bumped.** With `current_version = "1.2"` and a `serialize` that writes `1.2.0`, a file with `1.2` used to stay as it was. With `current_version = "1.2.0"` and a `serialize` that writes `1.2`, a file with `1.2.0` used to become `1.2.1.0`.
+- **Files named on the command line are bumped**, as in `bumpversion bump patch VERSION`. They used to be ignored. `major`, `minor` and `patch` accept files as well.
+- **Breaking: `included_paths` and `excluded_paths` work with relative paths**, and with any path that leads to the file. A relative one used to have no effect.
+- **Breaking: A wildcard in a glob skips hidden files and directories**, as in bump-my-version. Spell out the dot to match them, as in `.github/*.yaml`.
+- **Breaking: `glob_exclude` patterns are matched against the files that `glob` found.** One such as `vendor/**` used to exclude nothing.
+- **Breaking: A bump whose tag already exists stops before it rewrites anything.** It used to commit without the tag. Pass `--no-tag` for that.
 - **Breaking: A `$` in `replace` is a literal dollar sign.** `$version = "{new_version}"` used to lose `$version`. Write `$` instead of `$$`.
 - **A config file that is one of its own version files is updated once.** A bump from `1.2` to `1.2.1` used to leave `current_version = 1.2.1.1` in it.
 - **Breaking: The config's `current_version` always becomes the new version.** The global `search` and `replace` used to be applied to it, so a `search` such as `version: {current_version}` left it at the old version.

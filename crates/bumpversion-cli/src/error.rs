@@ -169,6 +169,11 @@ impl Error {
                  `ignore_missing_version` if the file may lack the version."
                     .to_string(),
             ),
+            Self::Bump(BumpError::TagExists(_)) => Some(
+                "No version was written yet. Delete the tag if it is left from a release that was \
+                 undone, or pass --no-tag."
+                    .to_string(),
+            ),
             Self::Bump(BumpError::PreCommitHook(_) | BumpError::Add(_) | BumpError::Commit(_)) => {
                 Some(indoc::formatdoc! {"
                     {RECOVER}

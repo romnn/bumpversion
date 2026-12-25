@@ -1,7 +1,7 @@
 //! Integration tests for the `bumpversion` CLI binary.
 
 use assert_cmd::Command;
-use color_eyre::eyre;
+use color_eyre::eyre::{self, OptionExt as _};
 use indoc::{formatdoc, indoc};
 use predicates::prelude::*;
 use std::ffi::OsStr;
@@ -298,6 +298,152 @@ fn test_dir_is_the_base_of_globs() -> eyre::Result<()> {
     assert!(
         fs::read_to_string(project.join("release.toml"))?.contains(r#"current_version = "1.2.4""#)
     );
+    Ok(())
+}
+
+/// A wildcard skips hidden files and directories unless the pattern spells out the dot, and
+/// `glob_exclude` takes files out of the matches.
+#[test]
+fn test_files_that_a_glob_matches() -> eyre::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    for file in [
+        "top.toml",
+        "pkg/widget.toml",
+        "pkg/vendor/deep/lib.toml",
+        ".venv/lib/other.toml",
+        ".github/labels.toml",
+    ] {
+        let file = dir.join(file);
+        fs::create_dir_all(file.parent().ok_or_eyre("the file has no parent")?)?;
+        fs::write(file, "1.2.3\n")?;
+    }
+    git_init(dir)?;
+
+    let (top, widget, vendored) = ("top.toml", "pkg/widget.toml", "pkg/vendor/deep/lib.toml");
+    for (glob, exclude, files) in [
+        ("**/*.toml", "", vec![vendored, widget, top]),
+        ("./**/*.toml", "", vec![vendored, widget, top]),
+        (".git*/*.toml", "", vec![".github/labels.toml"]),
+        (".venv/**/*.toml", "", vec![".venv/lib/other.toml"]),
+        ("**/*.toml", "pkg/vendor/**", vec![widget, top]),
+        ("././**/*.toml", "././pkg/vendor/**", vec![widget, top]),
+        ("pkg/**/*.toml", "pkg/*", vec![vendored]),
+        (".venv/**/*.toml", ".venv/**", vec![]),
+    ] {
+        fs::write(
+            dir.join(".bumpversion.toml"),
+            formatdoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2.3"
+
+                [[tool.bumpversion.files]]
+                glob = "{glob}"
+                glob_exclude = ["{exclude}"]
+            "#},
+        )?;
+        let shown = shown_files(dir, &[])?;
+        assert_eq!(shown, files, "{glob} without {exclude}");
+    }
+    Ok(())
+}
+
+/// The files that `show files` lists for a bump in `dir`, relative to it and with `/` in between.
+fn shown_files(dir: &Path, args: &[&str]) -> eyre::Result<Vec<String>> {
+    let output = Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+        .current_dir(dir)
+        .args(args)
+        .args(["show", "files"])
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let root = dir.canonicalize()?;
+    String::from_utf8(output.stdout)?
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|file| {
+            let file = Path::new(file).strip_prefix(&root)?;
+            Ok(file.to_string_lossy().replace('\\', "/"))
+        })
+        .collect()
+}
+
+/// A file named on the command line is changed as the global settings say, or as its entry does if
+/// it has one, and next to the configured files unless they are switched off.
+#[test]
+fn test_files_named_on_the_command_line() -> eyre::Result<()> {
+    let all = vec![".bumpversion.toml", "NOTES", "VERSION"];
+    for (args, changed) in [
+        (vec!["patch"], vec![".bumpversion.toml", "VERSION"]),
+        (vec!["patch", "NOTES"], all.clone()),
+        (vec!["bump", "patch", "NOTES"], all.clone()),
+        (vec!["bump", "patch", "./NOTES", "VERSION"], all),
+        (
+            vec!["--no-configured-files", "patch", "NOTES"],
+            vec![".bumpversion.toml", "NOTES"],
+        ),
+        (
+            vec!["--no-configured-files", "patch", "VERSION"],
+            vec![".bumpversion.toml", "VERSION"],
+        ),
+    ] {
+        let temp = repo_with(
+            ".bumpversion.toml",
+            indoc! {r#"
+                [tool.bumpversion]
+                current_version = "1.2.3"
+                search = "release {current_version}"
+                replace = "release {new_version}"
+
+                [[tool.bumpversion.files]]
+                filename = "VERSION"
+                search = "{current_version}"
+                replace = "{new_version}"
+            "#},
+        )?;
+        let dir = temp.path();
+        fs::write(dir.join("VERSION"), "1.2.3\n")?;
+        fs::write(dir.join("NOTES"), "release 1.2.3, not 1.2.3\n")?;
+        git_commit_all(dir)?;
+
+        report(dir, &args)?;
+
+        let files = git_stdout(dir, &["diff", "--name-only"])?;
+        assert_eq!(files.lines().collect::<Vec<_>>(), changed, "{args:?}");
+        if changed.contains(&"NOTES") {
+            let notes = fs::read_to_string(dir.join("NOTES"))?;
+            assert_eq!(notes, "release 1.2.4, not 1.2.3\n");
+        }
+    }
+    Ok(())
+}
+
+/// A bump whose tag exists stops before it changes anything, in a dry run too.
+#[test]
+fn test_existing_tag_stops_the_bump() -> eyre::Result<()> {
+    let temp = ini_repo(".bumpversion.cfg", "bumpversion:file:OTHER")?;
+    let dir = temp.path();
+    git_stdout(dir, &["tag", "v1.2.4"])?;
+    let bump = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
+        command.current_dir(dir).args(args);
+        command.assert()
+    };
+
+    for args in [vec!["patch"], vec!["--dry-run", "patch"]] {
+        bump(&args)
+            .failure()
+            .stderr(predicate::str::contains(r#"tag "v1.2.4" already exists"#));
+        assert_eq!(git_stdout(dir, &["status", "--short"])?, "");
+        assert_eq!(git_stdout(dir, &["rev-list", "--count", "HEAD"])?, "1");
+    }
+
+    // Without a tag to create, the existing one is in nobody's way.
+    bump(&["--no-tag", "patch"]).success();
+    assert_eq!(git_stdout(dir, &["show", "HEAD:VERSION"])?, "1.2.4");
     Ok(())
 }
 
@@ -2537,31 +2683,72 @@ fn test_file_without_the_version_stops_the_bump_before_it_writes() -> eyre::Resu
     Ok(())
 }
 
-/// A file can hold the version as its `serialize` writes it or as the config spells it.
+/// A file can hold the version as its `serialize` writes it or as the config spells it, whichever
+/// of the two is the longer one.
 #[test]
 fn test_version_is_found_in_both_spellings() -> eyre::Result<()> {
-    for before in ["1.2.0", "1.2"] {
-        let temp = repo_with(
-            ".bumpversion.toml",
-            indoc! {r#"
-                [tool.bumpversion]
-                current_version = "1.2"
-                parse = '(?P<major>\d+)\.(?P<minor>\d+)(\.(?P<patch>\d+))?'
-                serialize = "{major}.{minor}.{patch}"
+    let full = r#"["{major}.{minor}.{patch}"]"#;
+    let short = r#"["{major}.{minor}.{patch}", "{major}.{minor}"]"#;
+    for (configured, serialize, component, after) in [
+        ("1.2", full, "patch", "1.2.1"),
+        ("1.2", full, "minor", "1.3.0"),
+        ("1.2.0", short, "patch", "1.2.1"),
+        ("1.2.0", short, "minor", "1.3"),
+    ] {
+        for before in ["1.2", "1.2.0"] {
+            let temp = repo_with(
+                ".bumpversion.toml",
+                &formatdoc! {r#"
+                    [tool.bumpversion]
+                    current_version = "{configured}"
+                    parse = '(?P<major>\d+)\.(?P<minor>\d+)(\.(?P<patch>\d+))?'
+                    serialize = {serialize}
 
-                [[tool.bumpversion.files]]
-                filename = "VERSION"
-            "#},
-        )?;
-        let dir = temp.path();
-        fs::write(dir.join("VERSION"), before)?;
+                    [[tool.bumpversion.files]]
+                    filename = "VERSION"
+                "#},
+            )?;
+            let dir = temp.path();
+            fs::write(dir.join("VERSION"), before)?;
 
-        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
-            .current_dir(dir)
-            .args(["patch", "--allow-dirty"])
-            .assert()
-            .success();
-        assert_eq!(fs::read_to_string(dir.join("VERSION"))?, "1.2.1");
+            report(dir, &[component])?;
+            assert_eq!(
+                fs::read_to_string(dir.join("VERSION"))?,
+                after,
+                "{before} with {configured} in the config"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// An entry that writes only a part of the version leaves the full version alone, which is another
+/// entry's.
+#[test]
+fn test_entries_for_the_full_version_and_a_part_of_it() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+
+            [[tool.bumpversion.files]]
+            filename = "TAGS"
+            search = "`{current_version}`"
+            replace = "`{new_version}`"
+            serialize = ["{major}.{minor}"]
+
+            [[tool.bumpversion.files]]
+            filename = "TAGS"
+            search = "`{current_version}`"
+            replace = "`{new_version}`"
+        "#},
+    )?;
+    let tags = temp.path().join("TAGS");
+    fs::write(&tags, "`1.2.3`, `1.2`")?;
+    for (component, after) in [("patch", "`1.2.4`, `1.2`"), ("minor", "`1.3.0`, `1.3`")] {
+        report(temp.path(), &[component])?;
+        assert_eq!(fs::read_to_string(&tags)?, after);
     }
     Ok(())
 }
@@ -3098,19 +3285,30 @@ fn test_unsupported_keys_are_warnings() -> eyre::Result<()> {
     Ok(())
 }
 
-/// `excluded_paths` and `--no-configured-files` select a file by the path that its entry spells,
-/// which for a symlink is not the path of its target.
+/// `excluded_paths` leaves out a file and a path on the command line selects it, whichever paths
+/// lead to it.
 #[cfg(unix)]
 #[test]
-fn test_files_are_selected_by_the_path_of_their_entry() -> eyre::Result<()> {
+fn test_files_are_selected_by_the_file_that_a_path_leads_to() -> eyre::Result<()> {
     for (excluded, args, version) in [
         ("link", vec!["patch"], "1.2.3\n"),
-        ("VERSION", vec!["patch"], "1.2.4\n"),
-        ("VERSION", vec!["--no-configured-files", "patch"], "1.2.3\n"),
+        ("VERSION", vec!["patch"], "1.2.3\n"),
+        ("VERSION", vec!["patch", "link"], "1.2.4\n"),
+        ("OTHER", vec!["patch"], "1.2.4\n"),
+        ("OTHER", vec!["--no-configured-files", "patch"], "1.2.3\n"),
+        // Named files do not change what happens to the others
+        ("OTHER", vec!["patch", "OTHER"], "1.2.4\n"),
+        ("link", vec!["patch", "OTHER"], "1.2.3\n"),
+        (
+            "OTHER",
+            vec!["--no-configured-files", "patch", "VERSION"],
+            "1.2.4\n",
+        ),
     ] {
         let temp = tempfile::tempdir()?;
         let dir = temp.path();
         fs::write(dir.join("VERSION"), "1.2.3\n")?;
+        fs::write(dir.join("OTHER"), "1.2.3\n")?;
         std::os::unix::fs::symlink("VERSION", dir.join("link"))?;
         fs::write(
             dir.join(".bumpversion.toml"),
@@ -3122,7 +3320,6 @@ fn test_files_are_selected_by_the_path_of_their_entry() -> eyre::Result<()> {
                 [[tool.bumpversion.files]]
                 filename = "{link}"
             "#,
-                excluded = dir.join(excluded).display(),
                 link = dir.join("link").display(),
             },
         )?;

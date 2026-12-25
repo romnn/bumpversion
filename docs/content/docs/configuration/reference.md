@@ -47,8 +47,8 @@ These live in `[tool.bumpversion]` (TOML) or `[bumpversion]` (INI).
 
 The keys take different paths:
 
-- **`included_paths` and `excluded_paths`** match the absolute paths of the files that the entries
-  produce. A relative path matches nothing and has no effect.
+- **`excluded_paths`** leaves out files that the entries name, and **`included_paths`** keeps a file
+  that is also excluded. Neither takes a glob pattern.
 - **`additional_files`** lists files to stage with the release commit without rewriting them; see
   [Files to rewrite]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}}).
 

@@ -50,6 +50,18 @@ component, which is a named capture group in your
 `--new-version` skips the arithmetic and writes the version you give it, through the version scheme. With the default scheme a pre-release label is dropped, so `2.0.0-rc.1` writes `2.0.0`. Use it for a release that
 does not come from incrementing a component.
 
+## Naming files
+
+The arguments after the component are files to rewrite besides the configured ones:
+
+```bash
+bumpversion patch VERSION docs/install.md
+```
+
+Such a file is searched and replaced as the global settings say, or as its own entry does if the config
+has one. A file in `excluded_paths` is rewritten when you name it. With `--no-configured-files`, only the
+named files and the config file change.
+
 ## Previewing and the verbose report
 
 `--dry-run` (or `-n`) writes nothing: no file is touched, no commit is made, and no hook runs. The
