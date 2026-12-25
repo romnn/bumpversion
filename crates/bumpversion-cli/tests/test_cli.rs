@@ -742,6 +742,166 @@ fn test_finalize_commits_and_tags_an_applied_bump() -> eyre::Result<()> {
     Ok(())
 }
 
+/// The last release is found whatever else `tag_name` contains, however `parse` is written and
+/// whatever other tags are on its commit.
+#[test]
+fn test_last_release_is_found_for_every_tag_name() -> eyre::Result<()> {
+    let default_parse = r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)";
+    for (tag_name, parse, old_tag, new_tag, old_version) in [
+        (
+            "{$WIDGET}-v{new_version}",
+            default_parse,
+            "gadget-v1.2.3",
+            "gadget-v1.2.4",
+            "1.2.3",
+        ),
+        (
+            "v{new_version}-{utcnow:%Y-%m-%d}",
+            default_parse,
+            "v1.2.3-2025-12-24",
+            "v1.2.4-",
+            "1.2.3",
+        ),
+        (
+            "widget-{new_version}",
+            r"(?x) (?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)",
+            "widget-1.2.3",
+            "widget-1.2.4",
+            "1.2.3",
+        ),
+        (
+            "release/{new_version}",
+            r"^(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)$",
+            "release/1.2.3",
+            "release/1.2.4",
+            "1.2.3",
+        ),
+    ] {
+        let config = formatdoc! {"
+            [tool.bumpversion]
+            current_version = '1.2.4'
+            commit = true
+            tag = true
+            tag_name = '{tag_name}'
+            parse = '{parse}'
+        "};
+        let temp = repo_with(".bumpversion.toml", &config.replace("1.2.4", "1.2.3"))?;
+        let dir = temp.path();
+        git_commit_all(dir)?;
+        git_stdout(dir, &["tag", old_tag])?;
+        // The tag of another package, and ones that move along with the releases
+        for tag in ["zipper-v9.9.9", "v1", "vnext", "release/latest", "widget-1"] {
+            git_stdout(dir, &["tag", tag])?;
+        }
+
+        let bumpversion = |args: &[&str]| {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
+            cmd.current_dir(dir).env("WIDGET", "gadget").args(args);
+            cmd.assert().success()
+        };
+        bumpversion(&["show", "current_tag"])
+            .stdout(format!("{old_tag}\n"))
+            .stderr("");
+
+        // `finalize` takes the previous version from the tag.
+        fs::write(dir.join(".bumpversion.toml"), &config)?;
+        bumpversion(&["finalize", "--allow-dirty"]);
+        assert_eq!(
+            git_stdout(dir, &["log", "-1", "--format=%s"])?,
+            format!("Bump version: {old_version} → 1.2.4")
+        );
+        let tag = git_stdout(dir, &["tag", "--points-at", "HEAD"])?;
+        assert!(tag.starts_with(new_tag), "{tag_name}: {tag}");
+    }
+    Ok(())
+}
+
+/// A `tag_name` without the version bumps, but `finalize` cannot tell the previous version.
+#[test]
+fn test_tag_name_without_the_version() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "1.2.3"
+            commit = true
+            tag = true
+            tag_name = "v{new_major}.{new_minor}"
+        "#},
+    )?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+    git_stdout(dir, &["tag", "v1.2"])?;
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
+    cmd.current_dir(dir).arg("minor");
+    cmd.assert().success().stderr("");
+    assert_eq!(git_stdout(dir, &["tag", "--points-at", "HEAD"])?, "v1.3");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
+    cmd.current_dir(dir).arg("finalize");
+    cmd.assert().failure().stderr(predicate::str::contains(
+        "cannot finalize without a previous tagged version",
+    ));
+    Ok(())
+}
+
+/// A repository whose release tags are not in the history of `HEAD` is like one without tags.
+///
+/// The commit is known all the same.
+#[test]
+fn test_no_release_tag_is_reachable() -> eyre::Result<()> {
+    let temp = armed_repo()?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+
+    let show = |dir: &Path| -> eyre::Result<String> {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
+        cmd.current_dir(dir)
+            // Git translates its messages, if translations are installed.
+            .env("LANGUAGE", "de")
+            .args(["show", "current_version", "commit_sha", "current_tag"]);
+        let output = cmd.assert().success().stderr("").get_output().clone();
+        Ok(String::from_utf8(output.stdout)?)
+    };
+    let expected = |dir: &Path| -> eyre::Result<String> {
+        let commit_sha = git_stdout(dir, &["rev-parse", "HEAD"])?;
+        Ok(formatdoc! {"
+            current_version=1.2.3
+            commit_sha={commit_sha}
+            current_tag=
+        "})
+    };
+    assert_eq!(show(dir)?, expected(dir)?);
+
+    // The tag is on a branch of its own.
+    git_stdout(dir, &["commit", "--allow-empty", "-m", "release"])?;
+    git_stdout(dir, &["tag", "v1.2.3"])?;
+    git_stdout(dir, &["reset", "--keep", "HEAD~1"])?;
+    assert_eq!(show(dir)?, expected(dir)?);
+    Ok(())
+}
+
+/// `{commit_sha}` is the commit before the bump and nothing else.
+#[test]
+fn test_commit_sha_in_a_template() -> eyre::Result<()> {
+    let temp = armed_repo()?;
+    let dir = temp.path();
+    git_commit_all(dir)?;
+    git_stdout(dir, &["tag", "v1.2.3"])?;
+    let commit_sha = git_stdout(dir, &["rev-parse", "HEAD"])?;
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
+    cmd.current_dir(dir)
+        .args(["patch", "--message", "Release (from {commit_sha})"]);
+    cmd.assert().success();
+    assert_eq!(
+        git_stdout(dir, &["log", "-1", "--format=%B"])?,
+        format!("Release (from {commit_sha})")
+    );
+    Ok(())
+}
+
 /// A failed pre-commit check prints its output once and ends with recovery instructions.
 #[test]
 fn test_pre_commit_failure_has_recovery_guidance() -> eyre::Result<()> {

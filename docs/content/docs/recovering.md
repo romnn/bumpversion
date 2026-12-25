@@ -77,7 +77,7 @@ Fix the hook and run the failed step by hand. Do not bump again, which would mak
 the config is ahead of the last tag until `finalize` tags the release.
 
 `finalize` needs a tag for the previous release. It takes the previous version from the latest tag,
-and the configured `current_version` as the new one. Then it:
+which has it in place of `{new_version}` in `tag_name`, and the configured `current_version` as the new one. Then it:
 
 - runs the pre-commit hooks again;
 - commits the configured files and the

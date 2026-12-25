@@ -63,7 +63,7 @@ The keys take different paths:
 | `allow_dirty` | bool | The value of `commit_all` |
 | `dry_run` | bool | `false` |
 | `message` (alias `commit_message`) | template | `Bump version: {current_version} → {new_version}` |
-| `tag_name` | template | `v{new_version}`. Accepts `{new_version}` only. |
+| `tag_name` | template | `v{new_version}` |
 | `tag_message` | template | `Bump version: {current_version} → {new_version}` |
 | `commit_args` | string | None |
 
@@ -117,8 +117,7 @@ different set:
 
 | Template | Accepts |
 | --- | --- |
-| `search`, `replace`, `message`, `tag_message` | Every placeholder below, except the bare component names such as `{major}`. |
-| `tag_name` | `{new_version}` only. |
+| `search`, `replace`, `message`, `tag_name`, `tag_message` | Every placeholder below, except the bare component names such as `{major}`. |
 | `serialize` | The bare component names, such as `{major}`, and `{now}` or `{utcnow}` with a format. |
 
 ### Versions

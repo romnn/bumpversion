@@ -41,7 +41,6 @@ The bump-my-version commands carry over like this:
 | `calver_format` and CalVer versions | Accepted, but not formatted. See [Dates in a version]({{< ref "/docs/configuration/versioning.md#dates-in-a-version" >}}). |
 | `no_configured_files` in the config | No effect. The `--no-configured-files` flag works. |
 | `glob_exclude` in an INI file | Not read. Move the config to TOML to use it. |
-| `tag_name` with placeholders other than `{new_version}` | Every command fails, `show` included. See [Messages and tag names]({{< ref "/docs/configuration/vcs.md#messages-and-tag-names" >}}). |
 | Settings in `Cargo.toml` | Not read. Use `.bumpversion.toml`, as [Rust projects]({{< ref "/docs/rust.md" >}}) shows. |
 
 Any other key that bumpversion does not know is ignored with a warning.

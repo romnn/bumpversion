@@ -40,11 +40,11 @@
 //!   repo.path(),
 //! )?;
 //!
-//! let TagAndRevision { tag, revision } = repo.latest_tag_and_revision(
-//!   &config.global.tag_name,
-//!   &config.global.parse_version_pattern,
-//! )
-//! .await?;
+//! let TagAndRevision { tag, revision } =
+//!   repo.latest_tag_and_revision(
+//!     &config.global.tag_name,
+//!     &config.global.parse_version_pattern,
+//!   ).await?;
 //!
 //! let logger = logging::TracingLogger::new(logging::Verbosity::High);
 //! let manager = BumpVersion {
@@ -692,7 +692,7 @@ where
             .tag_and_revision
             .tag
             .as_ref()
-            .map(|tag| &tag.current_version)
+            .and_then(|tag| tag.current_version.as_ref())
             .ok_or(BumpError::MissingPreviousVersion)?;
 
         if current_version_serialized == new_version_serialized {

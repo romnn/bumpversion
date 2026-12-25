@@ -186,7 +186,8 @@ impl Error {
                 "The bump itself is complete. Only the hook failed.".to_string(),
             ),
             Self::Bump(BumpError::MissingPreviousVersion) => Some(
-                "finalize takes the previous version from the latest tag, and the repository has none."
+                "finalize takes the previous version from the latest release tag, which has it in place \
+                 of `{new_version}` in `tag_name`, and found none."
                     .to_string(),
             ),
             _ => None,

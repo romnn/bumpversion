@@ -4,7 +4,7 @@
 use crate::{
     command::{self, Error as CommandError, Output},
     logging::LogExt,
-    vcs::{RevisionInfo, TagAndRevision},
+    vcs::TagAndRevision,
     version::Version,
 };
 use async_process::Command;
@@ -32,26 +32,19 @@ fn base_env() -> impl Iterator<Item = (String, String)> {
 /// Provide the VCS environment variables.
 fn vcs_env(tag_and_revision: &TagAndRevision) -> impl Iterator<Item = (String, String)> {
     let TagAndRevision { tag, revision } = tag_and_revision;
-    let tag = tag.clone().unwrap_or(crate::vcs::TagInfo {
-        dirty: false,
-        commit_sha: String::new(),
-        distance_to_latest_tag: 0,
-        current_tag: String::new(),
-        current_version: String::new(),
-    });
-    let revision = revision.clone().unwrap_or(RevisionInfo {
-        branch_name: String::new(),
-        short_branch_name: String::new(),
-        repository_root: std::path::PathBuf::default(),
-    });
+    let tag = tag.clone().unwrap_or_default();
+    let revision = revision.clone().unwrap_or_default();
     vec![
-        (format!("{ENV_PREFIX}COMMIT_SHA"), tag.commit_sha),
+        (format!("{ENV_PREFIX}COMMIT_SHA"), revision.commit_sha),
         (
             format!("{ENV_PREFIX}DISTANCE_TO_LATEST_TAG"),
             tag.distance_to_latest_tag.to_string(),
         ),
-        (format!("{ENV_PREFIX}IS_DIRTY"), tag.dirty.to_string()),
-        (format!("{ENV_PREFIX}CURRENT_VERSION"), tag.current_version),
+        (format!("{ENV_PREFIX}IS_DIRTY"), revision.dirty.to_string()),
+        (
+            format!("{ENV_PREFIX}CURRENT_VERSION"),
+            tag.current_version.unwrap_or_default(),
+        ),
         (format!("{ENV_PREFIX}CURRENT_TAG"), tag.current_tag),
         (format!("{ENV_PREFIX}BRANCH_NAME"), revision.branch_name),
         (

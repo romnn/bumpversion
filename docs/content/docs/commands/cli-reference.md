@@ -58,7 +58,7 @@ upper snake case: `--tag-name` reads `BUMPVERSION_TAG_NAME`, and `--no-commit` r
 | `-a`, `--commit-all`, `--no-commit-all` | Commit every modified tracked file with the release, or only its own files. See [Committing other changes too]({{< ref "/docs/configuration/vcs.md#committing-other-changes-too" >}}). |
 | `--tag`, `--no-tag` | Create the tag, or do not. |
 | `--sign-tags`, `--no-sign-tags` | Sign the tag, or do not. |
-| `--tag-name <template>` | The tag name. Accepts `{new_version}` only. |
+| `--tag-name <template>` | The tag name. |
 | `--tag-message <template>` | The tag message. |
 | `-m`, `--message <template>` | The commit message. |
 | `--commit-args <args>` | Extra arguments for `git commit`. |
