@@ -116,6 +116,8 @@ impl Error {
                 | BumpError::Add(git)
                 | BumpError::Commit(git)
                 | BumpError::Tag(git)
+                | BumpError::MoveTag(git)
+                | BumpError::PushTag(git)
                 | BumpError::CheckTagName(git),
             )
             | Self::Git(git) => match git {
@@ -185,6 +187,17 @@ impl Error {
             Self::Bump(BumpError::Tag(_)) => Some(
                 "The release commit was created, but the tag was not. \
                  Fix the issue and create the tag yourself."
+                    .to_string(),
+            ),
+            Self::Bump(BumpError::MoveTag(_)) => Some(
+                "The release tag was created, but not every tag in `moveable_tags` was moved. Do not \
+                 bump again. Fix the issue, move and push the tags, and run the post-commit hooks \
+                 yourself."
+                    .to_string(),
+            ),
+            Self::Bump(BumpError::PushTag(_)) => Some(
+                "The release is complete here, but not every tag was pushed. Do not bump again. Fix \
+                 the issue, push the tags, and run the post-commit hooks yourself."
                     .to_string(),
             ),
             Self::Bump(BumpError::PostCommitHook(_)) => Some(

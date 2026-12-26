@@ -409,20 +409,15 @@ impl VersionControlSystem for GitRepository {
 
     async fn dirty_files(&self) -> Result<Vec<PathBuf>, Error> {
         let mut cmd = Command::new("git");
-        cmd.args(["status", "-u", "--porcelain"])
+        // `-z` prints a name as it is, and a rename is a deleted and a new file, so every entry is
+        // two letters for the status, a space and one path.
+        cmd.args(["status", "--porcelain", "-z"])
+            .args(["--untracked-files=no", "--no-renames"])
             .current_dir(&self.path);
-
         let status_output = run_command(&mut cmd).await?;
-        let dirty = status_output
-            .stdout
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .filter(|line| !line.starts_with("??"))
-            .filter_map(|line| line.split_once(' '))
-            .map(|(_, file)| self.path().join(file))
-            .collect();
-        Ok(dirty)
+        let entries = status_output.stdout.split_terminator('\0');
+        let files = entries.filter_map(|entry| entry.get(3..));
+        Ok(files.map(PathBuf::from).collect())
     }
 
     async fn tag(&self, name: &str, message: Option<&str>, sign: bool) -> Result<(), Error> {
@@ -436,6 +431,32 @@ impl VersionControlSystem for GitRepository {
             cmd.args(["--message", message]);
         }
         let _tag_output = run_command(&mut cmd).await?;
+        Ok(())
+    }
+
+    async fn move_tag(&self, name: &str) -> Result<(), Error> {
+        let mut cmd = Command::new("git");
+        // A signed tag needs a message, so git would open an editor if its config signs every tag.
+        cmd.args(["tag", "--no-sign", "--force", name])
+            .current_dir(&self.path);
+        run_command(&mut cmd).await?;
+        Ok(())
+    }
+
+    async fn has_origin(&self) -> Result<bool, Error> {
+        let mut cmd = Command::new("git");
+        cmd.arg("remote").current_dir(&self.path);
+        let remotes = run_command(&mut cmd).await?;
+        Ok(remotes.stdout.lines().any(|remote| remote == "origin"))
+    }
+
+    async fn push_tag(&self, name: &str, replace: bool) -> Result<(), Error> {
+        let force = if replace { "+" } else { "" };
+        let mut cmd = Command::new("git");
+        cmd.args(["push", "origin"])
+            .arg(format!("{force}refs/tags/{name}"))
+            .current_dir(&self.path);
+        run_command(&mut cmd).await?;
         Ok(())
     }
 
@@ -525,7 +546,6 @@ mod tests {
     use crate::{
         command::run_command,
         f_string::PythonFormatString,
-        tests::sim_assert_eq_sorted,
         vcs::{
             VersionControlSystem,
             git::{self, Description, TagPattern},
@@ -538,7 +558,6 @@ mod tests {
     use similar_asserts::assert_eq as sim_assert_eq;
 
     use std::io::Write;
-    use std::path::PathBuf;
 
     #[test]
     fn test_description_of_a_commit() {
@@ -658,52 +677,6 @@ mod tests {
             //     repo.tag(tag_name, tag_message, false)?;
             // }
         }
-        Ok(())
-    }
-
-    #[ignore = "wip"]
-    #[tokio::test]
-    async fn test_dirty_tree() -> eyre::Result<()> {
-        crate::tests::init();
-        let repo: EphemeralRepository<git::GitRepository> = EphemeralRepository::new().await?;
-        similar_asserts::assert_eq!(repo.dirty_files().await?.len(), 0);
-
-        // add some dirty files
-        let mut dirty_files: Vec<PathBuf> = ["foo.txt", "dir/bar.txt"]
-            .iter()
-            .map(|f| repo.path().join(f))
-            .collect();
-
-        for dirty_file in &dirty_files {
-            use tokio::io::AsyncWriteExt;
-            if let Some(parent) = dirty_file.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            let file = tokio::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(dirty_file)
-                .await?;
-            let mut writer = tokio::io::BufWriter::new(file);
-            writer.write_all(b"Hello, world!").await?;
-        }
-        similar_asserts::assert_eq!(repo.dirty_files().await?.len(), 0);
-
-        // track first file
-        let first_dirty_file = dirty_files
-            .first()
-            .ok_or_else(|| eyre::eyre!("expected at least one dirty file"))?
-            .clone();
-        let mut expected_first_dirty_files = vec![first_dirty_file];
-        repo.add(expected_first_dirty_files.as_slice()).await?;
-        let mut actual_dirty_files = repo.dirty_files().await?;
-        sim_assert_eq_sorted!(actual_dirty_files, expected_first_dirty_files);
-
-        // track all files
-        repo.add(&dirty_files).await?;
-        let mut actual_dirty_files = repo.dirty_files().await?;
-        sim_assert_eq_sorted!(actual_dirty_files, dirty_files);
         Ok(())
     }
 }

@@ -266,9 +266,14 @@ where
     /// The tag name could not be checked.
     #[error("failed to check the tag name")]
     CheckTagName(#[source] VCS::Error),
-    /// Git does not accept the rendered `tag_name`.
-    #[error("tag_name renders to {0:?}, which is not a valid tag name")]
-    InvalidTagName(String),
+    /// Git does not accept a rendered `tag_name` or an entry of `moveable_tags`.
+    #[error("{key} renders to {name:?}, which is not a valid tag name")]
+    InvalidTagName {
+        /// The config key of the template.
+        key: &'static str,
+        /// The rendered name.
+        name: String,
+    },
     /// The repository already has the tag that the release would create.
     ///
     /// Nothing was written yet.
@@ -300,6 +305,16 @@ where
     /// The release commit already exists.
     #[error("failed to create the release tag")]
     Tag(#[source] VCS::Error),
+    /// Moving one of the `moveable_tags` failed.
+    ///
+    /// The release commit and its tag already exist.
+    #[error("failed to move a tag to the release")]
+    MoveTag(#[source] VCS::Error),
+    /// Pushing a tag failed.
+    ///
+    /// The release commit and all tags already exist in the repository.
+    #[error("failed to push the release tags")]
+    PushTag(#[source] VCS::Error),
 }
 
 /// The commit and the tag of a release, and the hooks around them.
@@ -338,6 +353,8 @@ struct ReleaseTag {
     name: String,
     /// The message of the tag.
     message: String,
+    /// The other tags to move to the release.
+    moveable: Vec<String>,
 }
 
 /// Manager for performing version bumps in a repository.
@@ -431,6 +448,21 @@ where
             .map_err(BumpError::AdditionalFiles)
     }
 
+    /// Render a tag name from the template at a config key, and check that git accepts it.
+    async fn render_tag_name(
+        &self,
+        key: &'static str,
+        template: &f_string::PythonFormatString,
+        context: &HashMap<String, String>,
+    ) -> Result<String, BumpError<VCS>> {
+        let name = template.format(context, true)?;
+        let is_valid = self.repo.is_valid_tag_name(&name).await;
+        if !is_valid.map_err(BumpError::CheckTagName)? {
+            return Err(BumpError::InvalidTagName { key, name });
+        }
+        Ok(name)
+    }
+
     /// Render the commit and the tag that the config asks for, and check the other settings that
     /// are used after the files have been rewritten.
     async fn release(&self, context: &HashMap<String, String>) -> Result<Release, BumpError<VCS>> {
@@ -451,17 +483,23 @@ where
             None
         };
         let tag = if global.tag {
-            let name = global.tag_name.format(context, true)?;
-            let is_valid = self.repo.is_valid_tag_name(&name).await;
-            if !is_valid.map_err(BumpError::CheckTagName)? {
-                return Err(BumpError::InvalidTagName(name));
-            }
+            let name = self
+                .render_tag_name("tag_name", &global.tag_name, context)
+                .await?;
             let existing_tags = self.repo.tags().await.map_err(BumpError::CheckTagName)?;
             if existing_tags.contains(&name) {
                 return Err(BumpError::TagExists(name));
             }
-            let message = global.tag_message.format(context, true)?;
-            Some(ReleaseTag { name, message })
+            let mut moveable = Vec::new();
+            for template in &global.moveable_tags {
+                let name = self.render_tag_name("moveable_tags", template, context);
+                moveable.push(name.await?);
+            }
+            Some(ReleaseTag {
+                name,
+                message: global.tag_message.format(context, true)?,
+                moveable,
+            })
         } else {
             None
         };
@@ -865,7 +903,8 @@ where
     /// 2. Stage these files.
     /// 3. Commit with the configured commit message and arguments, along with every other modified
     ///    tracked file if `commit_all` is set.
-    /// 4. If tagging is enabled in config, create a new tag with the configured name and message.
+    /// 4. If tagging is enabled in config, create a new tag with the configured name and message,
+    ///    move the `moveable_tags`, and push the tags that belong on `origin`.
     ///
     /// # Arguments
     /// * `version_files` - The files that hold the version.
@@ -877,8 +916,9 @@ where
     /// * `release` - The commit and the tag to create.
     ///
     /// # Errors
-    /// Returns [`BumpError::Add`], [`BumpError::Commit`], or [`BumpError::Tag`] for the VCS step
-    /// that failed, so a caller can tell whether the changes are still uncommitted.
+    /// Returns [`BumpError::Add`], [`BumpError::Commit`], [`BumpError::Tag`],
+    /// [`BumpError::MoveTag`], or [`BumpError::PushTag`] for the VCS step that failed, so a caller
+    /// can tell whether the changes are still uncommitted.
     async fn commit_changes(
         &self,
         version_files: &IndexSet<PathBuf>,
@@ -951,6 +991,7 @@ where
             let ReleaseTag {
                 name: tag_name,
                 message: tag_message,
+                moveable,
             } = tag;
 
             tracing::info!(msg = tag_message, name = tag_name, "tag");
@@ -975,6 +1016,45 @@ where
                     .await
                     .map_err(BumpError::Tag)?;
             }
+            // Moving the release tag itself would replace it with a lightweight one.
+            for name in moveable.iter().filter(|name| *name != tag_name) {
+                self.logger.log(
+                    Verbosity::Low,
+                    &format!("\t{}{}", "move = ".dimmed(), name.yellow()),
+                );
+                if !self.config.global.dry_run {
+                    let moved = self.repo.move_tag(name).await;
+                    moved.map_err(BumpError::MoveTag)?;
+                }
+            }
+            self.push_tags(tag).await?;
+        }
+        Ok(())
+    }
+
+    /// Push the release tag, if the config says so, and the moved tags to `origin`.
+    async fn push_tags(&self, tag: &ReleaseTag) -> Result<(), BumpError<VCS>> {
+        let global = &self.config.global;
+        let push_release_tag = global.push_tag && !tag.moveable.contains(&tag.name);
+        let release_tag = push_release_tag.then_some((&tag.name, false));
+        let moved_tags = tag.moveable.iter().map(|name| (name, true));
+        let pushed: Vec<(&String, bool)> = release_tag.into_iter().chain(moved_tags).collect();
+        if pushed.is_empty() {
+            return Ok(());
+        }
+        if !self.repo.has_origin().await.map_err(BumpError::PushTag)? {
+            tracing::warn!("the repository has no remote called origin, so no tag is pushed");
+            return Ok(());
+        }
+        for (name, replace) in pushed {
+            self.logger.log(
+                Verbosity::Low,
+                &format!("\t{}{}", "push = ".dimmed(), name.yellow()),
+            );
+            if !global.dry_run {
+                let pushed = self.repo.push_tag(name, replace).await;
+                pushed.map_err(BumpError::PushTag)?;
+            }
         }
         Ok(())
     }
@@ -985,20 +1065,6 @@ pub mod tests {
     //! Crate-level testing utilities.
 
     use similar_asserts::assert_eq as sim_assert_eq;
-
-    macro_rules! sim_assert_eq_sorted {
-        ($left:expr, $right:expr $(,)?) => {
-            $left.sort();
-            $right.sort();
-            similar_asserts::assert_eq!($left, $right);
-        };
-        ($left:expr, $right:expr, $($arg:tt)+) => {
-            $left.sort();
-            $right.sort();
-            similar_asserts::assert_eq!($left, $right, $($arg)+);
-        };
-    }
-    pub(crate) use sim_assert_eq_sorted;
 
     static INIT: std::sync::Once = std::sync::Once::new();
 

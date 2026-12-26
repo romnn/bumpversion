@@ -27,6 +27,17 @@ The list names the changed files. Untracked files do not count. The check keeps 
 to the version change. Set `allow_dirty = true`, or pass `--allow-dirty`, to bump anyway. The
 read-only commands, [`show` and `show-bump`]({{< ref "/docs/commands/show.md" >}}), skip the check.
 
+`allow_dirty_files` lists files that can always have changes, as glob patterns relative to the root of
+the Git repository:
+
+```toml {title=".bumpversion.toml"}
+allow_dirty_files = ["CHANGELOG.md", "docs/*"]
+```
+
+A `*` matches any characters, a `/` included, so `docs/*` stands for everything below `docs`. The
+changes stay out of the release commit, unless the bump rewrites the file or
+[`additional_files`]({{< ref "/docs/configuration/files.md#extra-files-in-the-commit" >}}) lists it.
+
 ## What gets committed
 
 The commit holds every file the run rewrote, the config file if it is in the repository, and the files listed in
@@ -82,6 +93,23 @@ A project that tags without the `v` prefix sets `tag_name = "{new_version}"`.
 
 If the tag already exists, the bump stops before it changes anything. Delete the tag if it is left from
 a release that was undone, or pass `--no-tag`.
+
+## Tags that move with every release
+
+`moveable_tags` lists tags that always point at the newest release, such as the `v1` that users of a
+GitHub Action refer to:
+
+```toml {title=".bumpversion.toml"}
+tag = true
+push_tag = true
+moveable_tags = ["v{new_major}"]
+```
+
+After the release tag, the bump creates or moves each of them to the release commit, and pushes them to
+the remote `origin`, where they replace the tags of the same name.
+
+`push_tag = true` pushes the release tag to `origin` as well. A bump never pushes the branch. Without a
+remote called `origin`, nothing is pushed and a warning says so. Both keys need `tag = true`.
 
 ## Signing
 

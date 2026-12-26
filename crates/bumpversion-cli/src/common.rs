@@ -4,7 +4,7 @@
 use crate::error::Error;
 use crate::options;
 use bumpversion::{
-    config,
+    config, files,
     vcs::{TagAndRevision, VersionControlSystem, git::GitRepository},
 };
 use std::io::Write as _;
@@ -28,7 +28,8 @@ pub(crate) fn report_result(result: Result<(), Error>) -> ExitCode {
     }
 }
 
-/// Ensure the working directory is clean, unless `allow_dirty` is set.
+/// Ensure the working directory is clean, except for changes that `allow_dirty` or
+/// `allow_dirty_files` allow.
 ///
 /// # Errors
 /// Returns [`Error::Dirty`] if the repository has uncommitted changes the config does not allow.
@@ -36,17 +37,17 @@ async fn check_is_dirty(
     repo: &GitRepository,
     config: &config::FinalizedConfig,
 ) -> Result<(), Error> {
-    let dirty_files = repo.dirty_files().await?;
-    if !config.global.allow_dirty && !dirty_files.is_empty() {
-        // Relative to the repository: the common prefix tells the user nothing.
-        let files = dirty_files
-            .iter()
-            .map(|file| file.strip_prefix(repo.path()).unwrap_or(file).to_path_buf())
-            .collect();
-        return Err(Error::Dirty { files });
+    let global = &config.global;
+    if global.allow_dirty {
+        return Ok(());
     }
-
-    Ok(())
+    let dirty_files = repo.dirty_files().await?;
+    let files = files::disallowed_dirty_files(dirty_files, &global.allow_dirty_files);
+    if files.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Dirty { files })
+    }
 }
 
 /// Return the config file if it belongs to the repository, and warn otherwise.

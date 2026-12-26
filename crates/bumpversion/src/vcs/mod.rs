@@ -138,10 +138,19 @@ pub trait VersionControlSystem {
         sign: bool,
     ) -> impl Future<Output = Result<(), Self::Error>>;
 
+    /// Create the lightweight tag `name` at the current commit, or move it there.
+    fn move_tag(&self, name: &str) -> impl Future<Output = Result<(), Self::Error>>;
+
+    /// Whether the repository has a remote called `origin`, which tags are pushed to.
+    fn has_origin(&self) -> impl Future<Output = Result<bool, Self::Error>>;
+
+    /// Push the tag `name` to `origin`, in place of the one there if `replace` is set.
+    fn push_tag(&self, name: &str, replace: bool) -> impl Future<Output = Result<(), Self::Error>>;
+
     /// List all tags in the repository.
     fn tags(&self) -> impl Future<Output = Result<Vec<String>, Self::Error>>;
 
-    /// List files with uncommitted changes.
+    /// List tracked files with uncommitted changes, relative to the root of the repository.
     fn dirty_files(&self) -> impl Future<Output = Result<Vec<PathBuf>, Self::Error>>;
 
     /// Retrieve the current revision and the latest tag that the template `tag_name` can make of a
