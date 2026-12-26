@@ -9,7 +9,10 @@ use crate::{
 use codespan_reporting::diagnostic::Diagnostic;
 use indexmap::IndexMap;
 use std::path::PathBuf;
-use toml_span as toml;
+use toml::{
+    Spanned,
+    de::{DeTable, DeValue},
+};
 
 /// Errors that can occur while parsing `pyproject.toml` bumpversion configuration.
 #[derive(thiserror::Error, Debug)]
@@ -79,12 +82,9 @@ pub enum ParseError {
     /// A key is misspelled.
     #[error(transparent)]
     MisspelledKey(config::keys::MisspelledKey),
-    /// TOML parse error.
-    #[error(transparent)]
-    Toml {
-        /// Underlying TOML parse error.
-        source: toml_span::Error,
-    },
+    /// The document is not valid TOML.
+    #[error("{}", .0.message())]
+    Toml(toml::de::Error),
 }
 
 mod diagnostics {
@@ -179,8 +179,10 @@ mod diagnostics {
                     vec![diagnostic]
                 }
                 Self::MisspelledKey(source) => source.to_diagnostics(file_id),
-                Self::Toml { source } => {
-                    vec![source.to_diagnostic(file_id)]
+                Self::Toml(error) => {
+                    let diagnostic = Diagnostic::error().with_message(error.message());
+                    let label = error.span().map(|span| Label::primary(file_id, span));
+                    vec![diagnostic.with_labels_iter(label)]
                 }
             }
         }
@@ -198,28 +200,24 @@ pub enum ValueKind {
     Float,
     /// Boolean value.
     Boolean,
+    /// Date or time value.
+    Datetime,
     /// Array value.
     Array,
     /// Table value.
     Table,
 }
 
-impl<'de> From<&toml_span::Value<'de>> for ValueKind {
-    fn from(value: &toml_span::Value<'de>) -> Self {
-        value.as_ref().into()
-    }
-}
-
-impl<'de> From<&toml_span::value::ValueInner<'de>> for ValueKind {
-    fn from(value: &toml_span::value::ValueInner<'de>) -> Self {
-        use toml_span::value::ValueInner;
-        match value {
-            ValueInner::String(..) => ValueKind::String,
-            ValueInner::Integer(..) => ValueKind::Integer,
-            ValueInner::Float(..) => ValueKind::Float,
-            ValueInner::Boolean(..) => ValueKind::Boolean,
-            ValueInner::Array(..) => ValueKind::Array,
-            ValueInner::Table(..) => ValueKind::Table,
+impl From<&Spanned<DeValue<'_>>> for ValueKind {
+    fn from(value: &Spanned<DeValue<'_>>) -> Self {
+        match value.get_ref() {
+            DeValue::String(..) => Self::String,
+            DeValue::Integer(..) => Self::Integer,
+            DeValue::Float(..) => Self::Float,
+            DeValue::Boolean(..) => Self::Boolean,
+            DeValue::Datetime(..) => Self::Datetime,
+            DeValue::Array(..) => Self::Array,
+            DeValue::Table(..) => Self::Table,
         }
     }
 }
@@ -230,7 +228,7 @@ impl<'de> From<&toml_span::value::ValueInner<'de>> for ValueKind {
 ///
 /// Returns [`ParseError::UnexpectedType`] if any value is not a string.
 #[inline]
-pub fn as_string_array<'de>(value: &'de toml::Value<'de>) -> Result<Vec<String>, ParseError> {
+pub fn as_string_array<'de>(value: &'de Spanned<DeValue<'de>>) -> Result<Vec<String>, ParseError> {
     Ok(as_str_array(value)?
         .into_iter()
         .map(ToString::to_string)
@@ -239,7 +237,7 @@ pub fn as_string_array<'de>(value: &'de toml::Value<'de>) -> Result<Vec<String>,
 
 /// Take a value or an array of values as format strings.
 fn as_format_string_array<'de>(
-    value: &'de toml::Value<'de>,
+    value: &'de Spanned<DeValue<'de>>,
 ) -> Result<Vec<PythonFormatString>, ParseError> {
     as_array(value).into_iter().map(as_format_string).collect()
 }
@@ -247,9 +245,9 @@ fn as_format_string_array<'de>(
 /// Treat non-arrays as a single-element array.
 #[inline]
 #[must_use]
-pub fn as_array<'de>(value: &'de toml::Value<'de>) -> Vec<&'de toml::Value<'de>> {
-    match value.as_ref() {
-        toml::value::ValueInner::Array(array) => array.iter().collect(),
+pub fn as_array<'de>(value: &'de Spanned<DeValue<'de>>) -> Vec<&'de Spanned<DeValue<'de>>> {
+    match value.get_ref() {
+        DeValue::Array(array) => array.iter().collect(),
         _ => vec![value],
     }
 }
@@ -260,7 +258,7 @@ pub fn as_array<'de>(value: &'de toml::Value<'de>) -> Vec<&'de toml::Value<'de>>
 ///
 /// Returns [`ParseError::UnexpectedType`] if any value is not a string.
 #[inline]
-pub fn as_str_array<'de>(value: &'de toml::Value<'de>) -> Result<Vec<&'de str>, ParseError> {
+pub fn as_str_array<'de>(value: &'de Spanned<DeValue<'de>>) -> Result<Vec<&'de str>, ParseError> {
     as_array(value)
         .into_iter()
         .map(|value| as_str(value))
@@ -274,13 +272,13 @@ pub fn as_str_array<'de>(value: &'de toml::Value<'de>) -> Result<Vec<&'de str>, 
 /// Returns [`ParseError`] if the value is not a string or contains an invalid format string.
 #[inline]
 pub fn as_format_string<'de>(
-    value: &'de toml::Value<'de>,
+    value: &'de Spanned<DeValue<'de>>,
 ) -> Result<PythonFormatString, ParseError> {
     as_str(value).and_then(|s| {
         PythonFormatString::parse(s).map_err(|source| ParseError::InvalidFormatString {
             source,
             message: "invalid format string".to_string(),
-            span: value.span.into(),
+            span: value.span(),
         })
     })
 }
@@ -291,12 +289,14 @@ pub fn as_format_string<'de>(
 ///
 /// Returns [`ParseError`] if the value is not a string or contains an invalid regular expression.
 #[inline]
-pub fn as_regex<'de>(value: &'de toml::Value<'de>) -> Result<config::regex::Regex, ParseError> {
+pub fn as_regex<'de>(
+    value: &'de Spanned<DeValue<'de>>,
+) -> Result<config::regex::Regex, ParseError> {
     as_str(value).and_then(|s| {
         s.parse().map_err(|source| ParseError::InvalidRegex {
             source,
             message: format!("invalid regular expression: {s:?}"),
-            span: value.span.into(),
+            span: value.span(),
         })
     })
 }
@@ -307,7 +307,7 @@ pub fn as_regex<'de>(value: &'de toml::Value<'de>) -> Result<config::regex::Rege
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value is not a string.
 #[inline]
-pub fn as_string<'de>(value: &'de toml::Value<'de>) -> Result<String, ParseError> {
+pub fn as_string<'de>(value: &'de Spanned<DeValue<'de>>) -> Result<String, ParseError> {
     as_str(value).map(ToString::to_string)
 }
 
@@ -317,13 +317,16 @@ pub fn as_string<'de>(value: &'de toml::Value<'de>) -> Result<String, ParseError
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value is not a string.
 #[inline]
-pub fn as_str<'de>(value: &'de toml::Value<'de>) -> Result<&'de str, ParseError> {
-    value.as_str().ok_or_else(|| ParseError::UnexpectedType {
-        message: "expected a string".to_string(),
-        expected: vec![ValueKind::String],
-        found: value.into(),
-        span: value.span.into(),
-    })
+pub fn as_str<'de>(value: &'de Spanned<DeValue<'de>>) -> Result<&'de str, ParseError> {
+    value
+        .get_ref()
+        .as_str()
+        .ok_or_else(|| ParseError::UnexpectedType {
+            message: "expected a string".to_string(),
+            expected: vec![ValueKind::String],
+            found: value.into(),
+            span: value.span(),
+        })
 }
 
 /// Parse a component value from a TOML value, accepting an integer.
@@ -337,19 +340,21 @@ pub fn as_str<'de>(value: &'de toml::Value<'de>) -> Result<&'de str, ParseError>
 /// Returns [`ParseError::UnexpectedType`] if the value is neither a string nor an
 /// integer.
 #[inline]
-pub fn as_component_value<'de>(value: &'de toml::Value<'de>) -> Result<String, ParseError> {
-    if let Some(value) = value.as_str() {
-        return Ok(value.to_string());
-    }
-    value
-        .as_integer()
-        .map(|value| value.to_string())
-        .ok_or_else(|| ParseError::UnexpectedType {
-            message: "expected a string or integer".to_string(),
-            expected: vec![ValueKind::String, ValueKind::Integer],
-            found: value.into(),
-            span: value.span.into(),
-        })
+pub fn as_component_value<'de>(value: &'de Spanned<DeValue<'de>>) -> Result<String, ParseError> {
+    let component = match value.get_ref() {
+        DeValue::String(value) => Some(value.to_string()),
+        DeValue::Integer(value) => {
+            let value = i64::from_str_radix(value.as_str(), value.radix()).ok();
+            value.map(|value| value.to_string())
+        }
+        _ => None,
+    };
+    component.ok_or_else(|| ParseError::UnexpectedType {
+        message: "expected a string or integer".to_string(),
+        expected: vec![ValueKind::String, ValueKind::Integer],
+        found: value.into(),
+        span: value.span(),
+    })
 }
 
 /// Parse a boolean from a TOML value.
@@ -358,30 +363,33 @@ pub fn as_component_value<'de>(value: &'de toml::Value<'de>) -> Result<String, P
 ///
 /// Returns [`ParseError::UnexpectedType`] if the value is not a boolean.
 #[inline]
-pub fn as_bool<'de>(value: &'de toml::Value<'de>) -> Result<bool, ParseError> {
-    value.as_bool().ok_or_else(|| ParseError::UnexpectedType {
-        message: "expected a boolean".to_string(),
-        expected: vec![ValueKind::String],
-        found: value.into(),
-        span: value.span.into(),
-    })
+pub fn as_bool<'de>(value: &'de Spanned<DeValue<'de>>) -> Result<bool, ParseError> {
+    value
+        .get_ref()
+        .as_bool()
+        .ok_or_else(|| ParseError::UnexpectedType {
+            message: "expected a boolean".to_string(),
+            expected: vec![ValueKind::Boolean],
+            found: value.into(),
+            span: value.span(),
+        })
 }
 
 /// A table of the config, which keeps track of the keys that are read from it.
 struct ConfigTable<'de> {
-    table: &'de toml::value::Table<'de>,
+    table: &'de DeTable<'de>,
     known: KnownKeys,
 }
 
 impl<'de> ConfigTable<'de> {
-    fn new(table: &'de toml::value::Table<'de>) -> Self {
+    fn new(table: &'de DeTable<'de>) -> Self {
         Self {
             table,
             known: KnownKeys::default(),
         }
     }
 
-    fn get(&mut self, key: &'static str) -> Option<&'de toml::Value<'de>> {
+    fn get(&mut self, key: &'static str) -> Option<&'de Spanned<DeValue<'de>>> {
         self.known.add(key);
         self.table.get(key)
     }
@@ -393,7 +401,7 @@ impl<'de> ConfigTable<'de> {
         diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<(), ParseError> {
         let keys = self.table.keys();
-        let keys = keys.map(|key| (key.name.as_ref(), key.span.into()));
+        let keys = keys.map(|key| (key.get_ref().as_ref(), key.span()));
         self.known
             .check(keys, file_id, diagnostics)
             .map_err(ParseError::MisspelledKey)
@@ -401,16 +409,19 @@ impl<'de> ConfigTable<'de> {
 }
 
 pub(crate) fn parse_file<'de>(
-    value: &'de toml::Value<'de>,
+    value: &'de Spanned<DeValue<'de>>,
     file_id: FileId,
     diagnostics: &mut Vec<Diagnostic<FileId>>,
 ) -> Result<(InputFile, FileConfig), ParseError> {
-    let table = value.as_table().ok_or_else(|| ParseError::UnexpectedType {
-        message: "file config must be a table".to_string(),
-        expected: vec![ValueKind::Table],
-        found: value.into(),
-        span: value.span.into(),
-    })?;
+    let table = value
+        .get_ref()
+        .as_table()
+        .ok_or_else(|| ParseError::UnexpectedType {
+            message: "file config must be a table".to_string(),
+            expected: vec![ValueKind::Table],
+            found: value.into(),
+            span: value.span(),
+        })?;
     let mut table = ConfigTable::new(table);
     let file_name = table.get("filename").map(as_string).transpose()?;
     let glob_pattern = table.get("glob").map(as_string).transpose()?;
@@ -421,12 +432,12 @@ pub(crate) fn parse_file<'de>(
     let input_file = match (file_name, glob_pattern) {
         (Some(_), Some(_)) => Err(ParseError::InvalidConfiguration {
             message: "file config must specify exactly one of `filename` and `glob`".to_string(),
-            span: value.span.into(),
+            span: value.span(),
         }),
         (None, None) => Err(ParseError::MissingOneOf {
             keys: vec!["filename".to_string(), "glob".to_string()],
             message: "file config must specify either `filename` or `glob`".to_string(),
-            span: value.span.into(),
+            span: value.span(),
         }),
         (Some(file_name), None) => Ok(InputFile::Path(file_name.into())),
         (None, Some(glob_pattern)) => Ok(InputFile::GlobPattern {
@@ -439,16 +450,19 @@ pub(crate) fn parse_file<'de>(
 }
 
 pub(crate) fn parse_part_config<'de>(
-    value: &'de toml::value::Value<'de>,
+    value: &'de Spanned<DeValue<'de>>,
     file_id: FileId,
     diagnostics: &mut Vec<Diagnostic<FileId>>,
 ) -> Result<VersionComponentSpec, ParseError> {
-    let table = value.as_table().ok_or_else(|| ParseError::UnexpectedType {
-        message: "part config must be a table".to_string(),
-        expected: vec![ValueKind::Table],
-        found: value.into(),
-        span: value.span.into(),
-    })?;
+    let table = value
+        .get_ref()
+        .as_table()
+        .ok_or_else(|| ParseError::UnexpectedType {
+            message: "part config must be a table".to_string(),
+            expected: vec![ValueKind::Table],
+            found: value.into(),
+            span: value.span(),
+        })?;
     let mut table = ConfigTable::new(table);
     let independent = table.get("independent").map(as_bool).transpose()?;
     let optional_value = table
@@ -635,33 +649,33 @@ fn parse_file_config(table: &mut ConfigTable<'_>) -> Result<FileConfig, ParseErr
 }
 
 impl Config {
-    /// Parse bumpversion configuration from a `toml_span` value tree.
+    /// Parse bumpversion configuration from a TOML document, such as a `pyproject.toml`.
     ///
     /// # Errors
     ///
-    /// Returns [`ParseError`] if the bumpversion table contains an invalid configuration value.
-    pub fn from_pyproject_value(
-        config: &toml::Value,
+    /// Returns [`ParseError`] if the TOML document or bumpversion configuration is invalid.
+    pub fn from_pyproject_toml(
+        document: &str,
         file_id: FileId,
-        _strict: bool,
         diagnostics: &mut Vec<Diagnostic<FileId>>,
     ) -> Result<Option<Self>, ParseError> {
-        let Some((_, config)) = config
-            .as_table()
-            .and_then(|table| table.get("tool"))
-            .and_then(|tool| tool.as_table())
-            .and_then(|tool| tool.get_key_value("bumpversion"))
-        else {
+        let document = DeTable::parse(document).map_err(ParseError::Toml)?;
+        let document = document.get_ref();
+        let tool = document
+            .get("tool")
+            .and_then(|tool| tool.get_ref().as_table());
+        let Some(config) = tool.and_then(|tool| tool.get("bumpversion")) else {
             return Ok(None);
         };
 
         let table = config
+            .get_ref()
             .as_table()
             .ok_or_else(|| ParseError::UnexpectedType {
                 message: "bumpversion config must be a table".to_string(),
                 expected: vec![ValueKind::Table],
                 found: config.into(),
-                span: config.span.into(),
+                span: config.span(),
             })?;
 
         if table.is_empty() {
@@ -673,8 +687,8 @@ impl Config {
 
         let files = match table.get("files") {
             None => vec![],
-            Some(value) => match value.as_ref() {
-                toml::value::ValueInner::Array(array) => array
+            Some(value) => match value.get_ref() {
+                DeValue::Array(array) => array
                     .iter()
                     .map(|value| parse_file(value, file_id, diagnostics))
                     .collect::<Result<Vec<(InputFile, FileConfig)>, _>>()?,
@@ -683,7 +697,7 @@ impl Config {
                         message: "files must be an array must be a table".to_string(),
                         expected: vec![ValueKind::Table],
                         found: value.into(),
-                        span: value.span.into(),
+                        span: value.span(),
                     });
                 }
             },
@@ -691,12 +705,12 @@ impl Config {
 
         let components = match table.get("parts") {
             None => IndexMap::new(),
-            Some(value) => match value.as_ref() {
-                toml::value::ValueInner::Table(table) => table
+            Some(value) => match value.get_ref() {
+                DeValue::Table(table) => table
                     .iter()
                     .map(|(key, value)| {
                         let part_config = parse_part_config(value, file_id, diagnostics)?;
-                        Ok((key.name.to_string(), part_config))
+                        Ok((key.get_ref().to_string(), part_config))
                     })
                     .collect::<Result<Vec<(String, VersionComponentSpec)>, _>>()?
                     .into_iter()
@@ -706,7 +720,7 @@ impl Config {
                         message: "parts must be a table".to_string(),
                         expected: vec![ValueKind::Table],
                         found: value.into(),
-                        span: value.span.into(),
+                        span: value.span(),
                     });
                 }
             },
@@ -719,21 +733,6 @@ impl Config {
             files,
             components,
         }))
-    }
-
-    /// Parse bumpversion configuration from a `pyproject.toml` string.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ParseError`] if the TOML document or bumpversion configuration is invalid.
-    pub fn from_pyproject_toml(
-        config: &str,
-        file_id: FileId,
-        strict: bool,
-        diagnostics: &mut Vec<Diagnostic<FileId>>,
-    ) -> Result<Option<Self>, ParseError> {
-        let config = toml_span::parse(config).map_err(|source| ParseError::Toml { source })?;
-        Self::from_pyproject_value(&config, file_id, strict, diagnostics)
     }
 }
 
@@ -765,8 +764,7 @@ pub mod tests {
     ) -> eyre::Result<ParseTomlResult> {
         let mut diagnostics = vec![];
         let file_id = printer.add_source_file("bumpversion.toml".to_string(), config.to_string());
-        let strict = true;
-        let config = Config::from_pyproject_toml(config, file_id, strict, &mut diagnostics);
+        let config = Config::from_pyproject_toml(config, file_id, &mut diagnostics);
         if let Err(ref err) = config {
             diagnostics.extend(err.to_diagnostics(file_id));
         }
@@ -783,14 +781,14 @@ pub mod tests {
 
         let pyproject_toml = indoc::indoc! {r#"
             [tool.poetry]
-            name = "ai2"
+            name = "widget"
             version = "0.1.0"
             description = ""
-            authors = ["roman <roman@luup-systems.com>"]
+            authors = ["Jane Doe <jane@example.com>"]
 
             [tool.poetry.dependencies]
             python = "^3.10"
-            luup = {path = "../../packages/python/proto", develop = true}
+            gadget = {path = "../gadget", develop = true}
 
             [tool.poetry.group.dev.dependencies]
             pytest = "^8.3.3"

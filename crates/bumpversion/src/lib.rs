@@ -107,11 +107,10 @@ fn parse_config(
     diagnostics: &mut Vec<codespan_reporting::diagnostic::Diagnostic<diagnostics::FileId>>,
 ) -> Result<Option<config::Config>, config::Error> {
     use diagnostics::ToDiagnostics;
-    let strict = true;
     let path = config_file.path.clone();
     match config_file.format {
         config::ConfigFormat::Toml | config::ConfigFormat::PyprojectToml => {
-            let res = config::Config::from_pyproject_toml(contents, file_id, strict, diagnostics);
+            let res = config::Config::from_pyproject_toml(contents, file_id, diagnostics);
             if let Err(ref err) = res {
                 diagnostics.extend(err.to_diagnostics(file_id));
             }
@@ -173,7 +172,8 @@ where
                 path,
                 ..config_file
             };
-            let config = files::read(&config_file.path).await?;
+            // Like Python, so that a value with several lines is the same with Windows line endings.
+            let config = files::read(&config_file.path).await?.replace("\r\n", "\n");
 
             let file_id = printer.add_source_file(&config_file.path, config.clone());
 

@@ -1,18 +1,20 @@
 use crate::files::{Modification, ReplaceVersionError};
 use std::ops::Range;
-use toml_edit::{Document, Item, Value};
+use toml::de::DeTable;
 
 /// Returns the string under `keys` and where the document has it.
 fn find_string(
     document: &str,
     keys: &[&str],
-) -> Result<Option<(String, Range<usize>)>, toml_edit::TomlError> {
-    let document = Document::parse(document)?;
-    let value = keys
-        .iter()
-        .try_fold(document.as_item(), |item, key| item.get(key))
-        .and_then(Item::as_value);
-    Ok(value.and_then(|value| Some((value.as_str()?.to_string(), value.span()?))))
+) -> Result<Option<(String, Range<usize>)>, toml::de::Error> {
+    let document = DeTable::parse(document)?;
+    let mut table = Some(document.get_ref());
+    let mut found = None;
+    for key in keys {
+        found = table.and_then(|table| table.get(*key));
+        table = found.and_then(|value| value.get_ref().as_table());
+    }
+    Ok(found.and_then(|value| Some((value.get_ref().as_str()?.to_string(), value.span()))))
 }
 
 /// Set the string at `span`, which is `version`, to `new_version`.
@@ -24,7 +26,7 @@ fn set_version(
     version: String,
     new_version: &str,
 ) {
-    let value = Value::from(new_version).to_string();
+    let value = toml::Value::from(new_version).to_string();
     modification.after.replace_range(span, &value);
     modification.report_current_version(version, new_version);
 }
@@ -101,7 +103,7 @@ mod tests {
         let Err(err) = config else {
             return Err(eyre::eyre!("expected invalid TOML to fail parsing"));
         };
-        sim_assert_eq!(&err.to_string(), "expected newline, found a period");
+        sim_assert_eq!(&err.to_string(), "invalid float, expected nothing");
         let first_diagnostic = diagnostics
             .first()
             .ok_or_else(|| eyre::eyre!("expected at least one diagnostic"))?;
