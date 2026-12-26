@@ -161,6 +161,11 @@ format after a colon:
 message = "chore(release): {new_version} on {utcnow:%Y-%m-%d}"
 ```
 
+### Numbers
+
+`{name:02d}` pads a number with zeros, here to two digits, in every template. With
+`serialize = ["{year}.{month:02d}"]`, a bump of `month` takes `2026.04` to `2026.05`.
+
 ### Escapes
 
 | Placeholder | Value |

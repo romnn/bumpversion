@@ -711,6 +711,44 @@ fn test_parse_can_be_spread_over_lines() -> eyre::Result<()> {
     Ok(())
 }
 
+/// A component can be padded with zeros wherever a template writes it.
+#[test]
+fn test_zero_padded_components() -> eyre::Result<()> {
+    let temp = repo_with(
+        ".bumpversion.toml",
+        indoc! {r#"
+            [tool.bumpversion]
+            current_version = "2026.04"
+            parse = '(?P<year>\d+)\.(?P<month>\d+)'
+            serialize = ["{year}.{month:02d}"]
+            commit = true
+            tag = true
+            tag_name = "{new_year}-{new_month:03d}"
+            message = "from {current_month:02d} to {new_version}"
+
+            [[tool.bumpversion.files]]
+            filename = "VERSION"
+        "#},
+    )?;
+    let dir = temp.path();
+    fs::write(dir.join("VERSION"), "2026.04\n")?;
+    git_commit_all(dir)?;
+    for (component, version, message, tag) in [
+        ("month", "2026.05", "from 04 to 2026.05", "2026-005"),
+        ("year", "2027.00", "from 05 to 2027.00", "2027-000"),
+    ] {
+        Command::new(env!("CARGO_BIN_EXE_bumpversion"))
+            .current_dir(dir)
+            .args(["bump", component])
+            .assert()
+            .success();
+        assert_eq!(fs::read_to_string(dir.join("VERSION"))?.trim(), version);
+        assert_eq!(git_stdout(dir, &["log", "-1", "--format=%s"])?, message);
+        assert_eq!(git_stdout(dir, &["tag", "--points-at", "HEAD"])?, tag);
+    }
+    Ok(())
+}
+
 /// A version that `parse` does not match is named together with the pattern.
 #[test]
 fn test_version_that_parse_does_not_match() -> eyre::Result<()> {
@@ -980,6 +1018,13 @@ fn test_last_release_is_found_for_every_tag_name() -> eyre::Result<()> {
             "1.2.3",
         ),
         (
+            "{$LINE:03d}-v{new_version}",
+            default_parse,
+            "007-v1.2.3",
+            "007-v1.2.4",
+            "1.2.3",
+        ),
+        (
             "v{new_version}-{utcnow:%Y-%m-%d}",
             default_parse,
             "v1.2.3-2025-12-24",
@@ -1020,7 +1065,8 @@ fn test_last_release_is_found_for_every_tag_name() -> eyre::Result<()> {
 
         let bumpversion = |args: &[&str]| {
             let mut cmd = Command::new(env!("CARGO_BIN_EXE_bumpversion"));
-            cmd.current_dir(dir).env("WIDGET", "gadget").args(args);
+            cmd.current_dir(dir).args(args);
+            cmd.env("WIDGET", "gadget").env("LINE", "7");
             cmd.assert().success()
         };
         bumpversion(&["show", "current_tag"])

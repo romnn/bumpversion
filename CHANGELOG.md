@@ -45,6 +45,7 @@
 - **An empty item in a list of an INI config is no item.** An empty `additional_files`, or one with a comma at its end, used to commit every change in the repository.
 - **`parse = None` and `values = None` in an INI config mean unset**, as for every other option.
 - **Breaking: A bump stops before it rewrites anything when a configured file does not contain the searched text**, as in bump-my-version. The release used to go ahead without that file. Set `ignore_missing_version = true` or pass `--ignore-missing-version` to allow it.
+- **A placeholder can pad a number with zeros, as in `{month:02d}`.** A version such as `2026.04` could not be bumped.
 - **A component with a `calver_format` gets the date of the bump**, as in bump-my-version. Its first number used to go up, so a release in `2026.11.3` became `2027.11.3`.
 - **A bump no longer resets a component with `always_increment`.** A patch bump of `1.2.3+45` used to give `1.2.4+0` instead of `1.2.4+46`.
 - **A bump resets the components behind an `independent` one.** They used to keep their values.
