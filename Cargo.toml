@@ -30,7 +30,7 @@ assigning_clones = "allow"
 struct_excessive_bools = "allow"
 
 [workspace.package]
-version = "0.0.14"
+version = "0.1.0"
 edition = "2024"
 authors = ["romnn <contact@romnn.com>"]
 description = "Update all version strings in your project and optionally commit and tag the changes"

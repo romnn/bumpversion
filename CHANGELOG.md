@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.1.0
+
 - **Log lines go to stderr instead of stdout.** `VERSION=$(bumpversion show current_version)` no longer captures warnings.
 - **`--color` controls the colors of the whole report.** The diffs used to follow the terminal and `CLICOLOR_FORCE` instead.
 - **`--config-file` accepts a relative path.** The config's own `current_version` used to stay behind while the files were bumped.
@@ -63,3 +65,79 @@
 - **Breaking: A bump with the config in `pyproject.toml` also sets the static `version` under `[project]`**, as in bump-my-version, if it is the current version. It used to need a file entry.
 - **A bump keeps the line endings of a TOML config, and a comment behind its `current_version`.**
 - **Breaking: `include_bumps` and `exclude_bumps` limit a file entry to the bumps of some components**, as in bump-my-version. They used to be ignored, so every bump changed the file.
+
+## v0.0.14
+
+- **New and renamed files under a path in `additional_files` are part of the release commit.** Only changes to files that git already tracked used to be staged. Every untracked file under a listed path is now committed.
+
+## v0.0.13
+
+- **`additional_files` accepts globs**, such as `docs/*/generated`. A matched directory is staged with the files in it, and a glob without a match prints a warning.
+- **A mistake in the config is reported at its line and column.** Only the message used to be printed.
+- **Expected failures are readable errors instead of a crash report.** With uncommitted changes in the repository, for example, the error lists the files and names `--allow-dirty`.
+- **When git cannot stage or commit the release files, the error shows the git command, its output and how to resume.**
+
+## v0.0.12
+
+- **`bumpversion finalize` commits and tags a bump that was interrupted**, such as by a failed pre-commit hook. It does not rewrite the files again.
+- **A failed pre-commit hook is reported with its exit code, its output and how to resume.**
+
+## v0.0.11
+
+- **A failed hook no longer prints the environment variables.** The error used to contain all of them, credentials included.
+
+## v0.0.10
+
+- **`cargo bumpversion` no longer drops its first argument.** `cargo bumpversion patch` used to fail, while `cargo bumpversion --dry-run patch` and `cargo bumpversion show-bump major` bumped the version for real.
+- **A hook runs as the whole command it is.** Only its first word used to run, so `echo hi` printed an empty line.
+- **`BVHOOK_NEW_VERSION_TAG` is the tag that the bump creates.** It used to be the tag of the last release.
+- **`--config-file` is used.** It used to be ignored.
+- **A bump updates `current_version` in an INI config.** It used to stay at the old version.
+- **`first_value` and `depends_on` of a version component take effect.** They used to be ignored.
+- **`--regex` and `--no-regex` control whether `search` is a regular expression, and take no value.** They used to have no effect, while `--allow-dirty` turned regular expressions on.
+- **`--tag-message` sets the message of the tag.** It used to be ignored.
+- **`RUST_LOG` sets the log filter.** Every value used to be refused as invalid.
+- **Files are changed, reported and staged in the same order on every run.**
+- **There are precompiled binaries for Windows on ARM, and the Linux binaries are statically linked.** The Linux binaries used to need glibc.
+- **The documentation has [its own site](https://romnn.github.io/bumpversion/).**
+
+## v0.0.9
+
+- **The Homebrew casks declare support for Linux next to macOS.**
+
+## v0.0.8
+
+- **`bumpversion show` prints values such as `current_version`, and `bumpversion show-bump <component>` prints the version that a bump would lead to.** Neither changes a file.
+- **`bumpversion bump <component>` is another way to write `bumpversion <component>`.**
+- **Options are accepted after the component as well**, as in `bumpversion patch --dry-run`.
+- **A component with a list of `values` can be bumped**, such as from `1.2.3-alpha` to `1.2.3-beta`. It used to crash.
+- **A bump resets the components behind the bumped one to `0`, or to the first of their `values`.** They used to be left out, so a minor bump of `0.0.4` wrote `0.1.`.
+- **A directory with a `Cargo.toml` and no bumpversion config no longer causes a crash.**
+
+## v0.0.7
+
+- **The Homebrew casks remove the quarantine flag only on macOS.** The step used to look for a macOS tool on Linux too.
+
+## v0.0.6
+
+- **The Homebrew formulas are now casks.** Install them with `brew install --cask romnn/tap/bumpversion` or `brew install --cask romnn/tap/cargo-bumpversion`.
+
+## v0.0.5
+
+- **There are precompiled binaries for Linux, macOS and Windows, and Homebrew formulas**, for both `bumpversion` and `cargo-bumpversion`.
+
+## v0.0.4
+
+- **The command line tools are on crates.io.** `cargo install bumpversion-cli` installs both `bumpversion` and `cargo-bumpversion`.
+
+## v0.0.3
+
+- **The `bumpversion` library is on crates.io.**
+
+## v0.0.2
+
+The first tagged version, which was not published: a Rust implementation of [bump-my-version](https://github.com/callowayproject/bump-my-version).
+
+- **`bumpversion major`, `minor` and `patch` update the version in every configured file**, and can commit and tag the release.
+- **The config is read from `.bumpversion.toml`, `pyproject.toml`, `.bumpversion.cfg` or `setup.cfg`.**
+- **Hooks run before the bump, before the commit and after it.**
